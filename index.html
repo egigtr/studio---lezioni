@@ -119,7 +119,7 @@ input[type=file]::file-selector-button{background:#3a3a3c;color:var(--ink);borde
 <!-- TEACHER -->
 <div id="tview" hidden>
 <header>
-  <h1>Studio lezioni chitarra</h1><span class="ver" title="Versione dell'app">v. 18.12 · 8</span>
+  <h1>Studio lezioni chitarra</h1><span class="ver" title="Versione dell'app">v. 18.12 · 9</span>
   <div id="status"><span class="dot" id="dot"></span><span id="stxt">Non collegato</span></div>
   <span class="sp"></span>
   <button id="stopAll" title="Ferma trascrizione, base, metronomo e riascolto (barra spaziatrice)">■ Ferma tutto <span class="kbd">Spazio</span></button><button id="stopPd" class="pd" title="Collega «Ferma tutto» a un footswitch MIDI">Pedale</button>
@@ -307,6 +307,8 @@ function fill(sel, devs, saved, none){
   if(none){const o=document.createElement('option');o.value='';o.textContent=none;sel.append(o)}
   devs.forEach((d,i)=>{const o=document.createElement('option');o.value=d.deviceId;o.textContent=d.label||`Dispositivo ${i+1}`;sel.append(o)});
   if(saved!==undefined && [...sel.options].some(o=>o.value===saved)) sel.value=saved;
+  else if(sel.dataset.keep && saved && saved!=='none'){ // dispositivo scelto ma scollegato: non passo di nascosto a un altro
+    const o=document.createElement('option');o.value=saved;o.textContent='⚠ Scollegato: ricollegalo';sel.prepend(o);sel.value=saved}
 }
 
 /* ================= TEACHER ================= */
@@ -339,10 +341,10 @@ async function teacher(){
       gtrStream = await navigator.mediaDevices.getUserMedia({audio:{
         deviceId:id?{exact:id}:undefined, echoCancellation:false, noiseSuppression:false, autoGainControl:false,
         channelCount:{ideal:8}, sampleRate:48000, latency:0}});
-    }catch(e){$('chanHint').textContent='Ingresso non disponibile: '+e.message;return}
+    }catch(e){$('chanHint').textContent='Ingresso chitarra non trovato: ricollega il Quad Cortex (riprendo da solo).';return}
     const tr=gtrStream.getAudioTracks()[0]; tr.contentHint='music';
     // se il Quad Cortex si spegne o si stacca, riprendo l'ingresso da solo quando torna
-    tr.onended=()=>{$('chanHint').textContent='Ingresso chitarra perso: lo riprendo appena torna…';setTimeout(()=>startGuitar(),1500)};
+    tr.onended=()=>{$('chanHint').textContent='Ingresso chitarra scollegato: lo riprendo da solo appena ricolleghi il dispositivo.'};
     const src=ctx.createMediaStreamSource(gtrStream);
     const n=src.channelCount, ch=$('chan').value;
     const got=tr.getSettings().channelCount||n;
@@ -1095,9 +1097,11 @@ async function teacher(){
     {const o=document.createElement('option');o.value='none';o.textContent='Nessuno';$('vMic').prepend(o);if(store.get('vMic',builtin?.deviceId||'none')==='none')$('vMic').value='none'}
     fill($('sink'),outs,store.get('sink',''),'Predefinita di sistema');
   }
+  $('mic').dataset.keep=1; $('vMic').dataset.keep=1;
   await refresh();
   navigator.mediaDevices.ondevicechange=async()=>{await refresh();
-    if(gtrStream&&gtrStream.getAudioTracks()[0]?.readyState==='ended')startGuitar();
+    const live=[...$('mic').options].some(o=>o.value===$('mic').value&&!o.textContent.startsWith('⚠'));
+    if(live&&(!gtrStream||gtrStream.getAudioTracks()[0]?.readyState==='ended'))startGuitar();
     if(typeof vStream!=='undefined'&&vStream&&vStream.getAudioTracks()[0]?.readyState==='ended')startVoice()};
   $('chan').value=store.get('chan','0');
   for(const k of ['gtrVol','trkVol','trkMon','metVol','bpm','pipPos','pipSize']){const v=store.get(k,null);if(v!==null)$(k).value=v}
