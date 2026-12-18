@@ -126,7 +126,7 @@ input[type=file]::file-selector-button{background:#3a3a3c;color:var(--ink);borde
 <!-- TEACHER -->
 <div id="tview" hidden>
 <header>
-  <h1>Studio lezioni chitarra</h1><span class="ver" title="Versione dell'app">v. 18.12 · 12</span>
+  <h1>Studio lezioni chitarra</h1><span class="ver" title="Versione dell'app">v. 18.12 · 14</span>
   <div id="status"><span class="dot" id="dot"></span><span id="stxt">Non collegato</span></div>
   <span class="sp"></span>
   <button id="stopAll" title="Ferma trascrizione, base, metronomo e riascolto (barra spaziatrice)">■ Ferma tutto <span class="kbd">Spazio</span></button><button id="stopPd" class="pd" title="Collega «Ferma tutto» a un footswitch MIDI">Pedale</button>
@@ -563,7 +563,15 @@ async function teacher(){
     $('txBtn').textContent='Ferma trascrizione';$('txBtn').classList.add('on');
     $('txHint').textContent=metOn?'Trascrivo: le battute seguono il metronomo.':`Trascrivo a ${Math.round(60/spb)} BPM: la prima nota che suoni è il primo tempo della battuta.`;
   }
-  function txStop(){tx.on=false;if(tx.cur)txEnd(ctx.currentTime);$('txBtn').textContent='Trascrivi';$('txBtn').classList.remove('on');tx.dirty=true;txSave();txDraw(true);
+  function txStop(){tx.on=false;if(tx.cur)txEnd(ctx.currentTime);
+    // tolgo le battute vuote all'inizio (es. una battuta di click prima di cominciare), la prima nota resta allo stesso tempo della battuta
+    // allineamento al click: se le note cadono tutte un po' prima o dopo la griglia degli ottavi
+    // (ritardo della scheda audio, o si suona leggermente "dietro"), tolgo questo scarto costante
+    if(tx.origin!=null&&tx.notes.length>=4){const e8=tx.spb/2;let cs=0,sn=0;
+      for(const n of tx.notes){const a=2*Math.PI*((n.t0-tx.origin)/e8);cs+=Math.cos(a);sn+=Math.sin(a)}
+      const R=Math.hypot(cs,sn)/tx.notes.length;if(R>0.6)tx.origin+=Math.atan2(sn,cs)/(2*Math.PI)*e8}
+    if(tx.origin!=null){const bar=tx.spb*+$('meterSel').value,f=Math.min(...tx.notes.map(n=>n.t0),...tx.chords.map(c=>c.t));
+      if(isFinite(f)){const k=Math.floor((f-tx.origin+0.08)/bar);if(k>0)tx.origin+=k*bar}}$('txBtn').textContent='Trascrivi';$('txBtn').classList.remove('on');tx.dirty=true;txSave();txDraw(true);
     $('txHint').textContent=tx.notes.length||tx.chords.length?`${tx.notes.length} note e ${tx.chords.length} accordi trascritti. Puoi scaricarle in MusicXML o copiare la tablatura.`:'Nessuna nota riconosciuta: prova ad alzare la sensibilità.'}
   function txEnd(t){const c=tx.cur;tx.cur=null;if(!c)return;c.t1=Math.max(t-LAT,c.t0+0.03);if(c.t1-c.t0>0.06){tx.notes.push(c);if(tx.origin===null)tx.origin=c.t0}tx.dirty=true}
   const LAT=0.035; // ritardo medio del segnale (scheda audio + riconoscimento), compensato
@@ -596,8 +604,15 @@ async function teacher(){
     for(const n of all){const b=Math.floor(Math.max(0,Math.round((n.t0-tx.origin)/g))/4);dens[b]=(dens[b]||0)+1}
     const qz=x=>{const s=Math.max(0,Math.round(x/g)),u=(dens[Math.floor(s/4)]||0)>2?1:U;return Math.round(x/g/u)*u};
     const u=1;
-    all.forEach((n,ni)=>{let q0=n.q0??qz(n.t0-tx.origin),q1=n.q1??qz(n.t1-tx.origin);if(q0<0)q0=0;if(q1<=q0)q1=q0+u;
-      const pr=ev.at(-1);if(pr){if(q0<pr.q1){pr.q1=q0;if(pr.q1<=pr.q0){ev.pop()}}}
+    // legato: una nota dura fino alla successiva; la pausa si scrive solo se il silenzio è lungo
+    // (almeno un ottavo e più di metà dello spazio tra le due note), così gli ottavi suonati corti restano ottavi collegati
+    const ons=all.map(n=>n.q0??qz(n.t0-tx.origin));
+    all.forEach((n,ni)=>{let q0=ons[ni],q1=n.q1??qz(n.t1-tx.origin);if(q0<0)q0=0;if(q1<=q0)q1=q0+u;
+      const nx=ons[ni+1];if(n.q1==null&&nx!=null&&nx>q0){const ioi=nx-q0,d=(n.t1-n.t0)/g;if(ioi<=2||d>=ioi*0.5||nx-q1<2)q1=nx}
+      const pr=ev.at(-1);
+      // due note sulla stessa casella: non ne butto via nessuna, uso il sedicesimo più vicino
+      if(pr&&q0<=pr.q0){const raw=n.q0??Math.round((n.t0-tx.origin)/g);q0=Math.max(raw,pr.q0+1);if(q1<=q0)q1=q0+1}
+      if(pr){if(q0<pr.q1){pr.q1=q0;if(pr.q1<=pr.q0){ev.pop()}}}
       if(ev.at(-1)&&q0<ev.at(-1).q1)q0=ev.at(-1).q1; if(q1<=q0)q1=q0+1;
       ev.push({q0,q1,m:n.m,idx:ni})});
     // tasto e corda: la posizione più vicina a quella della nota precedente
@@ -685,7 +700,7 @@ async function teacher(){
         new VF.Formatter().joinVoices([v]).joinVoices([tv]).format([v,tv],fw);
         // ottavi raggruppati come negli spartiti: a mezza battuta in 4/4, per tempo negli altri metri
         const mt=+$('meterSel').value, grp=mt===4?[new VF.Fraction(4,8)]:[new VF.Fraction(2,8)];
-        const beams=VF.Beam.generateBeams(notes,{groups:grp,beam_rests:false,maintain_stem_directions:false});
+        const beams=VF.Beam.generateBeams(notes,{groups:grp,beam_rests:true,beam_middle_only:true,maintain_stem_directions:false});
         v.draw(c,st);tv.draw(c,tb);beams.forEach(b=>b.setContext(c).draw());
         const elOf=x=>x.getSVGElement?.()||document.getElementById('vf-'+x.getAttribute?.('id'));
         for(const [idx,...els] of links)for(const x of els){const el=elOf(x);if(el)el.dataset.idx=idx}
