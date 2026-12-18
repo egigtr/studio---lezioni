@@ -119,7 +119,7 @@ input[type=file]::file-selector-button{background:#3a3a3c;color:var(--ink);borde
 <!-- TEACHER -->
 <div id="tview" hidden>
 <header>
-  <h1>Studio lezioni chitarra</h1><span class="ver" title="Versione dell'app">v. 18.12 · 6</span>
+  <h1>Studio lezioni chitarra</h1><span class="ver" title="Versione dell'app">v. 18.12 · 7</span>
   <div id="status"><span class="dot" id="dot"></span><span id="stxt">Non collegato</span></div>
   <span class="sp"></span>
   <button id="stopAll" title="Ferma trascrizione, base, metronomo e riascolto (barra spaziatrice)">■ Ferma tutto <span class="kbd">Spazio</span></button><button id="stopPd" class="pd" title="Collega «Ferma tutto» a un footswitch MIDI">Pedale</button>
@@ -145,6 +145,7 @@ input[type=file]::file-selector-button{background:#3a3a3c;color:var(--ink);borde
       <div class="two">
         <div><label for="txIn">Segnale da analizzare</label><select id="txIn"><option value="mix">Come la chitarra</option><option value="0">Canale 1</option><option value="1">Canale 2</option><option value="2">Canale 3</option><option value="3">Canale 4</option><option value="4">Canale 5</option><option value="5">Canale 6</option><option value="6">Canale 7</option><option value="7">Canale 8</option></select></div>
         <div><label for="txMode">Cosa trascrivere</label><select id="txMode"><option value="notes">Note singole</option><option value="chords">Accordi (nomi)</option><option value="both">Note e accordi</option></select></div>
+        <div><label for="txGrid">Suddivisione ritmica</label><select id="txGrid"><option value="2">Ottavi (consigliato per esercizi in ottavi)</option><option value="1">Sedicesimi</option></select></div>
         <div><label for="chNames">Nomi degli accordi</label><select id="chNames"><option value="it">Do Re Mi (Lam, Sol7)</option><option value="en">C D E (Am, G7)</option></select></div>
         <div><label for="txGate">Sensibilità (più a sinistra = prende anche le note deboli)</label><input type="range" id="txGate" min="-70" max="-25" step="1" value="-48"></div>
       </div>
@@ -527,7 +528,8 @@ async function teacher(){
     if(chCand===key)chN++;else{chCand=key;chN=1}
     if(chN===4&&(!tx.chNow||tx.chNow.key!==key)){
       tx.chNow={...best,key}; $('chordNow').textContent=chName(tx.chNow);
-      if(tx.on&&$('txMode').value!=='notes'){const t=ctx.currentTime-0.25;if(tx.origin===null)tx.origin=t;tx.chords.push({...tx.chNow,t});tx.dirty=true}
+      // in «Note e accordi» non scrivo un accordo mentre stai suonando una nota singola e chiara
+      if(tx.on&&$('txMode').value!=='notes'&&!($('txMode').value==='both'&&ctx.currentTime-(tx.lastMono||0)<0.3)){const t=ctx.currentTime-0.25;if(tx.origin===null)tx.origin=t;tx.chords.push({...tx.chNow,t});tx.dirty=true}
     }
   }
   setInterval(chordStep,90);
@@ -551,12 +553,14 @@ async function teacher(){
   }
   function txStop(){tx.on=false;if(tx.cur)txEnd(ctx.currentTime);$('txBtn').textContent='Trascrivi';$('txBtn').classList.remove('on');tx.dirty=true;txSave();txDraw(true);
     $('txHint').textContent=tx.notes.length||tx.chords.length?`${tx.notes.length} note e ${tx.chords.length} accordi trascritti. Puoi scaricarle in MusicXML o copiare la tablatura.`:'Nessuna nota riconosciuta: prova ad alzare la sensibilità.'}
-  function txEnd(t){const c=tx.cur;tx.cur=null;if(!c)return;c.t1=Math.max(t,c.t0+0.03);if(c.t1-c.t0>0.06){tx.notes.push(c);if(tx.origin===null)tx.origin=c.t0}tx.dirty=true}
-  function txBegin(m,t){tx.cur={m,t0:t,t1:t};tx.cand=null;tx.dirty=true}
+  function txEnd(t){const c=tx.cur;tx.cur=null;if(!c)return;c.t1=Math.max(t-LAT,c.t0+0.03);if(c.t1-c.t0>0.06){tx.notes.push(c);if(tx.origin===null)tx.origin=c.t0}tx.dirty=true}
+  const LAT=0.035; // ritardo medio del segnale (scheda audio + riconoscimento), compensato
+  function txBegin(m,t){t-=LAT;tx.cur={m,t0:t,t1:t};tx.cand=null;tx.dirty=true}
   function txFrame({t,f,p,r}){
     const db=20*Math.log10(r+1e-9), gate=+$('txGate').value;
     let m=null; if(f&&p>0.8&&db>gate){m=Math.round(69+12*Math.log2(f/440));if(m<38||m>90)m=null}
     const attack=db>gate&&r>tx.prevR*2.2&&tx.prevR>0; tx.prevR=r;
+    if(m!==null&&p>0.9)tx.lastMono=t;
     if(tx.cur){
       if(db<gate-3)return txEnd(t);
       if(m===null)return;
@@ -574,13 +578,22 @@ async function teacher(){
     const g=tx.spb/4, L=4*+$('meterSel').value, ev=[];
     // accordi agganciati all'ottavo più vicino
     const chs=[];for(const c of tx.chords){const q=Math.max(0,Math.round((c.t-tx.origin)/g/2)*2);if(chs.at(-1)?.q===q)chs.pop();if(chs.at(-1)?.key===c.key)continue;chs.push({...c,q})}
-    for(const n of all){let q0=Math.round((n.t0-tx.origin)/g),q1=Math.round((n.t1-tx.origin)/g);if(q0<0)q0=0;if(q1<=q0)q1=q0+1;
+    const u=+($('txGrid')?.value||1), qz=x=>Math.round(x/g/u)*u; // aggancio alla suddivisione scelta
+    for(const n of all){let q0=qz(n.t0-tx.origin),q1=qz(n.t1-tx.origin);if(q0<0)q0=0;if(q1<=q0)q1=q0+u;
       const pr=ev.at(-1);if(pr){if(q0<pr.q1){pr.q1=q0;if(pr.q1<=pr.q0){ev.pop()}}}
       if(ev.at(-1)&&q0<ev.at(-1).q1)q0=ev.at(-1).q1; if(q1<=q0)q1=q0+1;
       ev.push({q0,q1,m:n.m})}
     // tasto e corda: la posizione più vicina a quella della nota precedente
-    let pos=3; for(const e of ev){let best=null;OPEN.forEach((o,i)=>{const fr=e.m-o;if(fr<0||fr>22)return;const cost=Math.abs(fr-pos)+(fr===0&&pos<5?-0.5:0)+(fr===0&&pos>=5?2:0);if(!best||cost<best.c)best={s:i+1,fr,c:cost}});
-      e.s=best?.s;e.fr=best?.fr;if(best&&best.fr>0)pos=best.fr}
+    // la mano sta in una posizione (4 tasti, un dito per tasto) e si sposta solo quando serve;
+    // provo tutte le posizioni di partenza e tengo quella con meno spostamenti
+    const finger=(list,start)=>{let pos=start,tot=0;const out=[];
+      for(const e of list){let best=null;OPEN.forEach((o,i)=>{const fr=e.m-o;if(fr<0||fr>22)return;
+        let c=fr===0?(pos<=4?0.2:3):fr>=pos&&fr<=pos+3?0:1.5+1.5*(fr<pos?pos-fr:fr-pos-3);
+        c+=fr*0.01;if(!best||c<best.c)best={s:i+1,fr,c}});
+        if(best){tot+=best.c;if(best.fr>0&&(best.fr<pos||best.fr>pos+3))pos=best.fr<pos?best.fr:best.fr-3}
+        out.push(best)}return{tot,out}};
+    if(ev.length){let bestRun=null;for(let st=1;st<=12;st++){const r=finger(ev,st);if(!bestRun||r.tot<bestRun.tot-1e-9)bestRun=r}
+      ev.forEach((e,i)=>{e.s=bestRun.out[i]?.s;e.fr=bestRun.out[i]?.fr})}
     const nb=Math.max(ev.length?Math.ceil(ev.at(-1).q1/L):0,chs.length?Math.floor(chs.at(-1).q/L)+1:0), bars=[];
     for(let b=0;b<nb;b++){const a=b*L,z=a+L,segs=[];let q=a;
       for(const e of ev){if(e.q1<=a||e.q0>=z)continue;const s=Math.max(e.q0,a),en=Math.min(e.q1,z);
@@ -642,7 +655,9 @@ async function teacher(){
         const tv=new VF.Voice({num_beats:+$('meterSel').value,beat_value:4}).setMode(VF.Voice.Mode.SOFT).addTickables(tabs);
         const fw=mw-(st.getNoteStartX()-x)-14;
         new VF.Formatter().joinVoices([v]).joinVoices([tv]).format([v,tv],fw);
-        const beams=VF.Beam.generateBeams(notes.filter(n=>!n.isRest()));
+        // ottavi raggruppati come negli spartiti: a mezza battuta in 4/4, per tempo negli altri metri
+        const mt=+$('meterSel').value, grp=mt===4?[new VF.Fraction(4,8)]:[new VF.Fraction(2,8)];
+        const beams=VF.Beam.generateBeams(notes,{groups:grp,beam_rests:false,maintain_stem_directions:false});
         v.draw(c,st);tv.draw(c,tb);beams.forEach(b=>b.setContext(c).draw());
         ties.forEach(([a,b,cross])=>{if(!a||!b||a.isRest())return;
           // legatura che va a capo: metà a fine riga e metà a inizio riga, come negli spartiti stampati
@@ -795,7 +810,7 @@ async function teacher(){
   $('txPdf').onclick=()=>txPdf();
   $('txCopy').onclick=()=>{const s=txAscii();if(!s)return;navigator.clipboard?.writeText(s).then(()=>{$('txCopy').textContent='Copiata';setTimeout(()=>$('txCopy').textContent='Copia tablatura (testo)',1500)})};
   $('txIn').onchange=e=>{store.set('txIn',e.target.value);txConnect()};
-  for(const k of ['txMode','chNames']){const v=store.get(k,null);if(v!==null)$(k).value=v;$(k).onchange=e=>{store.set(k,e.target.value);$('chordNow').textContent=chName(tx.chNow);tx.dirty=true;txDraw(true)}}
+  for(const k of ['txMode','chNames','txGrid']){const v=store.get(k,null);if(v!==null)$(k).value=v;$(k).onchange=e=>{store.set(k,e.target.value);$('chordNow').textContent=chName(tx.chNow);tx.dirty=true;txDraw(true)}}
   tx.vid=store.get('chVideo',false); $('chVideo').classList.toggle('on',tx.vid);
   $('chVideo').onclick=()=>{tx.vid=!tx.vid;store.set('chVideo',tx.vid);$('chVideo').classList.toggle('on',tx.vid)};
   $('txGate').oninput=e=>store.set('txGate',e.target.value);
