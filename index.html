@@ -126,7 +126,7 @@ input[type=file]::file-selector-button{background:#3a3a3c;color:var(--ink);borde
 <!-- TEACHER -->
 <div id="tview" hidden>
 <header>
-  <h1>Studio lezioni chitarra</h1><span class="ver" title="Versione dell'app">v. 18.12 · 14</span>
+  <h1>Studio lezioni chitarra</h1><span class="ver" title="Versione dell'app">v. 18.12 · 15</span>
   <div id="status"><span class="dot" id="dot"></span><span id="stxt">Non collegato</span></div>
   <span class="sp"></span>
   <button id="stopAll" title="Ferma trascrizione, base, metronomo e riascolto (barra spaziatrice)">■ Ferma tutto <span class="kbd">Spazio</span></button><button id="stopPd" class="pd" title="Collega «Ferma tutto» a un footswitch MIDI">Pedale</button>
@@ -654,18 +654,19 @@ async function teacher(){
     bars.forEach((b,i)=>{const w=need(b)+(cur.length?0:50);if(cur.length&&used+w>W){out.push(cur);cur=[];used=0}
       cur.push({i,w:need(b)+(cur.length?0:50)});used+=cur.at(-1).w});
     if(cur.length)out.push(cur);return out}
-  function drawBars(box,bars,first,{W,perW}){
+  function drawBars(box,bars,first,{W,perW,lh,tabY=95,compact=false}){
     const VF=window.Vex.Flow;
     const LS=barLines(bars,W,perW), lines=LS.length, pos=[];
     LS.forEach((ln,li)=>{const tot=ln.reduce((a,b)=>a+b.w,0), last=li===lines-1&&tot<W*0.6;
       const k=last?Math.min(W/tot,1.3):W/tot; // l'ultima riga corta non si allarga a tutta pagina
       let x=10;ln.forEach((b,j)=>{const w=b.w*k;pos[b.i]={x,w,line:li,head:j===0};x+=w})});
-    const onlyCh=$('txMode').value==='chords', LH=onlyCh?120:240;
+    const onlyCh=$('txMode').value==='chords', LH=lh?(onlyCh?Math.round(lh/2):lh):(onlyCh?120:240);
     const r=new VF.Renderer(box,VF.Renderer.Backends.SVG); r.resize(W+20,lines*LH+30); const c=r.getContext();
     let prevLast=null, prevLine=-1;
     bars.forEach((segs,i)=>{
       const {x,w:mw,line,head}=pos[i], y=20+line*LH;
-      const st=new VF.Stave(x,y,mw), tb=new VF.TabStave(x,y+95,mw);
+      const st=compact?new VF.Stave(x,y,mw,{space_above_staff_ln:3,space_below_staff_ln:2}):new VF.Stave(x,y,mw);
+      const tb=compact?new VF.TabStave(x,y+tabY,mw,{space_above_staff_ln:2}):new VF.TabStave(x,y+tabY,mw);
       if(head){st.addClef('treble','default','8vb');tb.addClef('tab');if(first+i===0)st.addTimeSignature(`${$('meterSel').value}/4`)}
       st.setMeasure(first+i+1); st.setContext(c).draw();
       const nx0=st.getNoteStartX()+6, nx1=st.getNoteEndX()-8, Lq=4*+$('meterSel').value;
@@ -723,17 +724,17 @@ async function teacher(){
       await loadJs('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
       await loadJs('https://cdn.jsdelivr.net/npm/svg2pdf.js@2.2.3/dist/svg2pdf.umd.min.js');
       const doc=new window.jspdf.jsPDF({unit:'mm',format:'a4'});
-      const W=740, perW=240, per=Math.floor(W/perW), s=190/(W+20);
-      const onlyCh=$('txMode').value==='chords', LH=onlyCh?120:240;
+      const W=1060, perW=320, s=190/(W+20), PLH=200, PTAB=90; // circa 7 sistemi per foglio
+      const onlyCh=$('txMode').value==='chords', LH=onlyCh?Math.round(PLH/2):PLH;
       const top1=30, top=14, bottom=287;
       let i=0, page=0;
       while(i<bars.length){
         if(page>0)doc.addPage();
         if(page===0){doc.setFont('helvetica','bold');doc.setFontSize(17);doc.text(name,10,15);
           doc.setFont('helvetica','normal');doc.setFontSize(10);doc.setTextColor(90);doc.text(`Tempo: ${Math.round(60/(tx.spb||0.6667))} BPM   ·   ${$('meterSel').value}/4`,10,22);doc.setTextColor(0)}
-        const y0=page===0?top1:top, nLines=Math.max(1,Math.floor((bottom-y0)/(LH*s))), take=barLines(bars.slice(i),W,perW).slice(0,nLines).reduce((a,l)=>a+l.length,0);
+        const y0=page===0?top1:top, nLines=Math.max(1,Math.floor(((bottom-y0)/s-25)/LH)), take=barLines(bars.slice(i),W,perW).slice(0,nLines).reduce((a,l)=>a+l.length,0);
         const div=document.createElement('div'); div.style.cssText=`position:fixed;left:-10000px;top:0;width:${W+20}px;background:#fff`; document.body.append(div);
-        const res=drawBars(div,bars.slice(i,i+take),i,{W,perW});
+        const res=drawBars(div,bars.slice(i,i+take),i,{W,perW,lh:PLH,tabY:PTAB,compact:true});
         const svg=div.querySelector('svg');
         // il PDF non capisce le dimensioni del testo in punti (10pt): le converto in pixel
         for(const el of [svg,...svg.querySelectorAll('[font-size]')]){const v=el.getAttribute('font-size');if(v&&/pt$/.test(v))el.setAttribute('font-size',(parseFloat(v)*4/3).toFixed(2)+'px')}
