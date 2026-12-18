@@ -25,6 +25,9 @@ input[type=range]{width:100%;accent-color:#c7c7cc;height:18px}
 label{display:block;color:var(--mute);font-size:11px;margin:9px 0 3px}
 header{display:flex;align-items:center;gap:12px;padding:0 14px;height:42px;background:linear-gradient(#2e2e30,#262628);border-bottom:1px solid #000;flex-wrap:wrap}
 header .sp{flex:1}
+.kbd{font-family:var(--mono);font-size:10px;color:var(--mute);border:1px solid #555;border-radius:3px;padding:0 4px;margin-left:4px}
+#stopAll.flash{background:var(--rec);color:#fff}
+header .pd{font-size:11px;color:var(--mute);padding:0 8px}header .pd.on{color:#fff}
 .ver{font-family:var(--mono);font-size:11px;color:var(--mute)}
 #status{display:flex;align-items:center;gap:7px;color:var(--mute);font-size:12px}
 .dot{width:8px;height:8px;border-radius:50%;background:#48484a}
@@ -116,9 +119,10 @@ input[type=file]::file-selector-button{background:#3a3a3c;color:var(--ink);borde
 <!-- TEACHER -->
 <div id="tview" hidden>
 <header>
-  <h1>Studio lezioni chitarra</h1><span class="ver" title="Versione dell'app">v. 18.12 · 5</span>
+  <h1>Studio lezioni chitarra</h1><span class="ver" title="Versione dell'app">v. 18.12 · 6</span>
   <div id="status"><span class="dot" id="dot"></span><span id="stxt">Non collegato</span></div>
   <span class="sp"></span>
+  <button id="stopAll" title="Ferma trascrizione, base, metronomo e riascolto (barra spaziatrice)">■ Ferma tutto <span class="kbd">Spazio</span></button><button id="stopPd" class="pd" title="Collega «Ferma tutto» a un footswitch MIDI">Pedale</button>
   <button id="recBtn">Registra lezione</button>
 </header>
 <main>
@@ -836,13 +840,16 @@ async function teacher(){
   const pgTxt=()=>$('pgInfo').textContent=pages.length?`Pagina ${page+1} di ${pages.length}`:'Nessuna pagina';
   $('pgPrev').onclick=()=>{if(page>0){page--;pgTxt()}};
   $('pgNext').onclick=()=>{if(page<pages.length-1){page++;pgTxt()}};
-  document.addEventListener('keydown',e=>{if(e.target.matches('input,select'))return;
+  document.addEventListener('keydown',e=>{
+    // la barra spaziatrice ferma tutto anche dopo aver toccato un cursore o un menu (non mentre scrivi un nome)
+    if(e.code==='Space'&&!e.target.matches('input[type=text],input[type=number],textarea')){e.preventDefault();e.target.blur?.();if(!e.repeat)stopAll();return}
+    if(e.target.matches('input,select'))return;
     if(e.key==='ArrowRight'||e.key==='PageDown')$('pgNext').click();
     if(e.key==='ArrowLeft'||e.key==='PageUp')$('pgPrev').click();
     if(/^[0-4]$/.test(e.key))recall(+e.key);
     if(e.key==='f'||e.key==='F')toggleFollow();
     if(e.key==='m'||e.key==='M')toggleMute();
-    if(e.code==='Space'){e.preventDefault();$('play').click()}});
+  });
 
   const ready=v=>v.srcObject&&v.readyState>=2&&v.videoWidth;
   function cover(src,w0,h0,x,y,w,h,flip,contain){
@@ -896,6 +903,7 @@ async function teacher(){
     });
     $('saveMode').classList.toggle('on',saveMode); $('saveMode').textContent=saveMode?'Scegli dove salvare…':'Salva inquadratura';
     $('smooth').classList.toggle('on',smooth);
+    const sp=$('stopPd'); if(sp){sp.classList.toggle('on',learning==='stop');sp.textContent=learning==='stop'?'Premi…':(midiMap.stop?'Pedale ✓':'Pedale')}
     const fp=$('followPd'); if(fp){fp.classList.toggle('on',learning==='f');fp.textContent=learning==='f'?'Premi…':(midiMap.f?'Pedale ✓':'Pedale')}
   }
   function recall(i){
@@ -925,7 +933,7 @@ async function teacher(){
     if(!(ty===0xC0||(ty===0xB0&&d2>0)||(ty===0x90&&d2>0)))return;
     const key=`${ty}:${d1}`;
     if(learning!==null){for(const k in midiMap)if(midiMap[k]===key)delete midiMap[k];midiMap[learning]=key;store.set('midi',midiMap);learning=null;return renderShots()}
-    const i=Object.keys(midiMap).find(k=>midiMap[k]===key); if(i==='f')toggleFollow(); else if(i!==undefined)recall(+i);
+    const i=Object.keys(midiMap).find(k=>midiMap[k]===key); if(i==='f')toggleFollow(); else if(i==='stop')stopAll(); else if(i!==undefined)recall(+i);
   }
   async function startMidi(){
     if(midi)return true;
@@ -1000,6 +1008,19 @@ async function teacher(){
   }
   $('follow').onclick=()=>toggleFollow();
   $('followPd').onclick=()=>learn('f');
+  $('stopPd').onclick=()=>learn('stop');
+  // ----- FERMA TUTTO: trascrizione (che si salva), base, metronomo e riascolto, con un solo tasto -----
+  function stopAll(){
+    const done=[];
+    if(tx.on){txStop();done.push('trascrizione salvata')}
+    if(!audio.paused){audio.pause();done.push('base')}
+    if(metOn){$('metBtn').click();done.push('metronomo')}
+    if(pb){pbStop();done.push('riascolto')}
+    const b=$('stopAll'); b.classList.add('flash'); setTimeout(()=>b.classList.remove('flash'),350);
+    const st=$('stxt'), old=st.textContent; st.textContent=done.length?'Fermato: '+done.join(', '):'Niente da fermare';
+    clearTimeout(stopAll.t); stopAll.t=setTimeout(()=>{if(st.textContent.startsWith('Fermato')||st.textContent==='Niente da fermare')st.textContent=old},2500);
+  }
+  $('stopAll').onclick=stopAll;
   $('hlBtn').onclick=()=>{follow.hl=!follow.hl;store.set('hl',follow.hl);$('hlBtn').classList.toggle('on',follow.hl)};
   $('hlBtn').classList.toggle('on',follow.hl);
   // alcune fotocamere mandano l'immagine specchiata: in quel caso destra e sinistra si invertono
