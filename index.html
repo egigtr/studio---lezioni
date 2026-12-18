@@ -71,6 +71,13 @@ section{padding:12px 14px 14px;border-bottom:1px solid #18181a}
 .txp{background:var(--panel);border-radius:6px;padding:12px 14px}
 #score{background:#fff;color:#111;border-radius:0 0 3px 3px;margin-top:0;min-height:120px;max-height:560px;overflow:auto}
 #score svg{display:block}
+#score [data-idx]{cursor:pointer}
+#score{user-select:none;-webkit-user-select:none}
+#score .playing path{fill:#0a84ff!important;stroke:#0a84ff!important}#score .playing text{fill:#0a84ff!important;font-weight:bold}
+#score .sel path{fill:#ff8a00!important;stroke:#ff8a00!important}#score .sel text{fill:#ff8a00!important;font-weight:bold}
+#txEdit{background:#3a2a10;border-radius:0;margin-top:0;font-size:13px}
+#txEdit b{color:#ffb340;margin-right:4px}#txEdit label{color:#d1d1d6;margin:0 2px 0 8px}
+#txEdit select,#txEdit input{width:auto}#txEdit input{width:56px}
 #takes{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:5px;background:#1a1a1c;max-height:260px;overflow:auto}
 #takes:empty{display:none}
 #takes li{display:flex;gap:6px;align-items:center;padding:5px 6px;flex-wrap:wrap}
@@ -119,7 +126,7 @@ input[type=file]::file-selector-button{background:#3a3a3c;color:var(--ink);borde
 <!-- TEACHER -->
 <div id="tview" hidden>
 <header>
-  <h1>Studio lezioni chitarra</h1><span class="ver" title="Versione dell'app">v. 18.12 · 10</span>
+  <h1>Studio lezioni chitarra</h1><span class="ver" title="Versione dell'app">v. 18.12 · 11</span>
   <div id="status"><span class="dot" id="dot"></span><span id="stxt">Non collegato</span></div>
   <span class="sp"></span>
   <button id="stopAll" title="Ferma trascrizione, base, metronomo e riascolto (barra spaziatrice)">■ Ferma tutto <span class="kbd">Spazio</span></button><button id="stopPd" class="pd" title="Collega «Ferma tutto» a un footswitch MIDI">Pedale</button>
@@ -152,7 +159,8 @@ input[type=file]::file-selector-button{background:#3a3a3c;color:var(--ink);borde
       <div class="row" style="margin-top:8px"><button id="chVideo">Mostra accordo nel video</button></div>
       <p class="hint" id="txHint">Note singole: melodie, scale, riff, assoli. Accordi: riconosce il nome (maggiore, minore, 7, maj7, m7, sus, dim, aug, power chord, rivolti con il basso) e lo scrive sopra la battuta. Il ritmo segue i BPM e il tempo del metronomo. Con suoni distorti funziona meglio un canale pulito, se il Quad Cortex lo manda via USB.</p>
       <div class="scorebar"><button id="txPlay" class="big">▶ Ascolta</button><button id="txClear" title="Pulisce lo spartito: le trascrizioni salvate restano">✕ Pulisci</button><span class="sp" style="flex:1"></span><button id="txPdf">Scarica PDF</button><button id="txXml">Scarica MusicXML</button><button id="txCopy">Copia tablatura (testo)</button></div>
-      <div id="score"></div>
+      <div id="txEdit" class="scorebar" hidden></div>
+      <div id="score" title="Clicca una nota per modificarla, doppio clic per riascoltare da lì"></div>
       <h2 style="margin:14px 0 6px;color:var(--ink)">Trascrizioni salvate <span id="takeCount" style="color:var(--mute);font-weight:400"></span></h2>
       <ul id="takes"></ul>
       <p class="hint" id="takesHint">Ogni volta che fermi la trascrizione, viene salvata qui. Restano salvate in questo browser anche se chiudi la pagina.</p>
@@ -551,7 +559,7 @@ async function teacher(){
     const spb=60/(+$('bpm').value||90), bar=spb*+$('meterSel').value;
     // con il metronomo acceso le battute partono dal suo primo tempo, altrimenti dalla prima nota
     tx.origin=metOn?metStart+Math.ceil((ctx.currentTime-metStart-0.15)/bar)*bar:null;
-    tx.notes=[];tx.chords=[];tx.cur=null;tx.cand=null;tx.spb=spb;tx.on=true;tx.dirty=true;tx.chNow=null;tx.takeId=null;tx.name=null;renderTakes();
+    tx.notes=[];tx.chords=[];tx.cur=null;tx.cand=null;tx.spb=spb;tx.on=true;tx.sel=null;tx.dirty=true;tx.chNow=null;tx.takeId=null;tx.name=null;renderTakes();
     $('txBtn').textContent='Ferma trascrizione';$('txBtn').classList.add('on');
     $('txHint').textContent=metOn?'Trascrivo: le battute seguono il metronomo.':`Trascrivo a ${Math.round(60/spb)} BPM: la prima nota che suoni è il primo tempo della battuta.`;
   }
@@ -588,10 +596,10 @@ async function teacher(){
     for(const n of all){const b=Math.floor(Math.max(0,Math.round((n.t0-tx.origin)/g))/4);dens[b]=(dens[b]||0)+1}
     const qz=x=>{const s=Math.max(0,Math.round(x/g)),u=(dens[Math.floor(s/4)]||0)>2?1:U;return Math.round(x/g/u)*u};
     const u=1;
-    for(const n of all){let q0=qz(n.t0-tx.origin),q1=qz(n.t1-tx.origin);if(q0<0)q0=0;if(q1<=q0)q1=q0+u;
+    all.forEach((n,ni)=>{let q0=qz(n.t0-tx.origin),q1=qz(n.t1-tx.origin);if(q0<0)q0=0;if(q1<=q0)q1=q0+u;
       const pr=ev.at(-1);if(pr){if(q0<pr.q1){pr.q1=q0;if(pr.q1<=pr.q0){ev.pop()}}}
       if(ev.at(-1)&&q0<ev.at(-1).q1)q0=ev.at(-1).q1; if(q1<=q0)q1=q0+1;
-      ev.push({q0,q1,m:n.m})}
+      ev.push({q0,q1,m:n.m,idx:ni})});
     // tasto e corda: la posizione più vicina a quella della nota precedente
     // la mano sta in una posizione (4 tasti, un dito per tasto) e si sposta solo quando serve;
     // provo tutte le posizioni di partenza e tengo quella con meno spostamenti
@@ -602,7 +610,9 @@ async function teacher(){
         if(best){tot+=best.c;if(best.fr>0&&(best.fr<pos||best.fr>pos+3))pos=best.fr<pos?best.fr:best.fr-3}
         out.push(best)}return{tot,out}};
     if(ev.length){let bestRun=null;for(let st=1;st<=12;st++){const r=finger(ev,st);if(!bestRun||r.tot<bestRun.tot-1e-9)bestRun=r}
-      ev.forEach((e,i)=>{e.s=bestRun.out[i]?.s;e.fr=bestRun.out[i]?.fr})}
+      ev.forEach((e,i)=>{e.s=bestRun.out[i]?.s;e.fr=bestRun.out[i]?.fr;
+        const o=tx.notes[e.idx]?.s;if(o){const fr=e.m-OPEN[o-1];if(fr>=0&&fr<=22){e.s=o;e.fr=fr}}})} // corda scelta a mano
+    tx.evMap=new Map(ev.map(e=>[e.idx,e]));
     const nb=Math.max(ev.length?Math.ceil(ev.at(-1).q1/L):0,chs.length?Math.floor(chs.at(-1).q/L)+1:0), bars=[];
     for(let b=0;b<nb;b++){const a=b*L,z=a+L,segs=[];let q=a;
       for(const e of ev){if(e.q1<=a||e.q0>=z)continue;const s=Math.max(e.q0,a),en=Math.min(e.q1,z);
@@ -616,11 +626,11 @@ async function teacher(){
     const t=performance.now(); if(!tx.dirty||(!force&&t-tx.lastDraw<400))return; tx.dirty=false; tx.lastDraw=t;
     const box=$('score'); const VF=window.Vex?.Flow;
     if(!VF){box.textContent='Serve internet per caricare il disegno del pentagramma (VexFlow).';return}
-    let bars=txBars(); box.innerHTML='';
+    const keep=box.scrollTop; let bars=txBars(); box.innerHTML='';
     if(!bars.length){box.innerHTML='<p style="padding:16px;color:#555">Premi «Trascrivi» e suona: qui compaiono pentagramma e tablatura.</p>';return}
     const live=tx.on&&bars.length>8, first=live?bars.length-8:0; if(live)bars=bars.slice(first);
     drawBars(box,bars,first,{W:Math.max(320,box.clientWidth-24),perW:270});
-    box.scrollTop=box.scrollHeight;
+    box.scrollTop=tx.on?box.scrollHeight:keep; marks(); renderEdit();
   }
   // disegna pentagramma e tablatura di alcune battute dentro box (usato a schermo e per il PDF)
   // battute a capo secondo quante note hanno: una battuta piena di sedicesimi prende più spazio
@@ -654,7 +664,7 @@ async function teacher(){
       }
       tb.setContext(c).draw();
       if(head)new VF.StaveConnector(st,tb).setType('singleLeft').setContext(c).draw();
-      const notes=[],tabs=[],ties=[];
+      const notes=[],tabs=[],ties=[],links=[];
       try{
         for(const sg of segs){
           const parts=split(sg.len);
@@ -666,7 +676,7 @@ async function teacher(){
               tn=new VF.TabNote({positions:[{str:sg.e.s||1,fret:sg.e.fr??'?'}],duration:d});
               if(k>0||sg.tieIn)ties.push([notes.at(-1)??(k===0?prevLast:null),n,!notes.length&&prevLine!==line])}
             if(dot){VF.Dot.buildAndAttach([n],{all:true})}
-            notes.push(n);tabs.push(tn)});
+            notes.push(n);tabs.push(tn);if(!sg.rest)links.push([sg.e.idx,n,tn])});
         }
         const v=new VF.Voice({num_beats:+$('meterSel').value,beat_value:4}).setMode(VF.Voice.Mode.SOFT).addTickables(notes);
         const tv=new VF.Voice({num_beats:+$('meterSel').value,beat_value:4}).setMode(VF.Voice.Mode.SOFT).addTickables(tabs);
@@ -676,6 +686,7 @@ async function teacher(){
         const mt=+$('meterSel').value, grp=mt===4?[new VF.Fraction(4,8)]:[new VF.Fraction(2,8)];
         const beams=VF.Beam.generateBeams(notes,{groups:grp,beam_rests:false,maintain_stem_directions:false});
         v.draw(c,st);tv.draw(c,tb);beams.forEach(b=>b.setContext(c).draw());
+        for(const [idx,...els] of links)for(const x of els){const el=x.getSVGElement?.()||document.getElementById('vf-'+x.getAttribute?.('id'));if(el)el.dataset.idx=idx}
         ties.forEach(([a,b,cross])=>{if(!a||!b||a.isRest())return;
           // legatura che va a capo: metà a fine riga e metà a inizio riga, come negli spartiti stampati
           if(cross){new VF.StaveTie({first_note:a,last_note:null,first_indices:[0],last_indices:[0]}).setContext(c).draw();new VF.StaveTie({first_note:null,last_note:b,first_indices:[0],last_indices:[0]}).setContext(c).draw()}
@@ -759,30 +770,69 @@ async function teacher(){
     o1.connect(lp); lp.connect(g); g.connect(pbOut);
     o1.start(t);o2.start(t);o1.stop(end);o2.stop(end); pb.nodes.push(o1,o2);
   }
-  function txPlay(){
-    if(pb){pbStop();return}
+  // riascolto, anche da una nota precisa (from = indice della nota), con il cursore sulle note che suonano
+  function txPlay(from){
+    if(pb){pbStop();if(from==null)return}
     const bars=txBars(); if(!bars.length)return;
     resume();
-    const spb=tx.spb||60/(+$('bpm').value||90), g16=spb/4, L=4*+$('meterSel').value, t0=ctx.currentTime+0.15;
-    pb={nodes:[]};
-    // note singole (le legature uniscono le due parti della nota)
-    bars.forEach((segs,b)=>{let q=0;segs.forEach((sg,i)=>{
-      if(!sg.rest&&!sg.tieIn){let len=sg.len;if(sg.tieOut&&bars[b+1]?.[0]?.tieIn)len+=bars[b+1][0].len;pluck(sg.e.m,t0+(b*L+q)*g16,len*g16*0.95)}
+    const spb=tx.spb||60/(+$('bpm').value||90), g16=spb/4, L=4*+$('meterSel').value;
+    const ns=[];bars.forEach((segs,b)=>{let q=0;segs.forEach(sg=>{
+      if(!sg.rest&&!sg.tieIn){let len=sg.len;if(sg.tieOut&&bars[b+1]?.[0]?.tieIn)len+=bars[b+1][0].len;ns.push({idx:sg.e.idx,m:sg.e.m,abs:b*L+q,len})}
       q+=sg.len})});
+    const q0=from!=null?(ns.find(n=>n.idx===from)?.abs??0):0, t0=ctx.currentTime+0.15-q0*g16;
+    pb={nodes:[],list:[]};
+    // note singole (le legature uniscono le due parti della nota)
+    for(const n of ns){if(n.abs<q0)continue;const t=t0+n.abs*g16;pluck(n.m,t,n.len*g16*0.95);pb.list.push({idx:n.idx,t,e:t+n.len*g16})}
     // accordi: una pennata verso il basso, fino all'accordo successivo
     const chs=bars.flatMap((segs,b)=>(segs.ch||[]).map(c=>({...c,abs:b*L+c.q})));
-    chs.forEach((c,i)=>{
+    chs.forEach((c,i)=>{if(c.abs<q0)return;
       const next=chs[i+1]?.abs??bars.length*L, dur=(next-c.abs)*g16, iv=KINDS[c.k][0];
       const bass=40+((c.bass-4+12)%12); // basso tra Mi2 e Re#3
       const tones=[bass,...iv.map(x=>48+((c.root+x-0+12)%12)),...iv.slice(0,2).map(x=>60+((c.root+x)%12))].sort((a,b)=>a-b);
       tones.forEach((m,j)=>pluck(m,t0+c.abs*g16+j*0.018,dur*0.95,0.6));
     });
-    const total=bars.length*L*g16;
+    const total=(bars.length*L-q0)*g16;
     pb.timer=setTimeout(pbStop,(total+0.6)*1000);
     $('txPlay').textContent='■ Ferma ascolto';$('txPlay').classList.add('on');
+    const me=pb;(function cursor(){if(pb!==me)return;const now=ctx.currentTime,on=new Set(me.list.filter(n=>n.t<=now&&now<n.e).map(n=>n.idx));
+      const box=$('score');let first=null;
+      box.querySelectorAll('[data-idx]').forEach(el=>{const p=on.has(+el.dataset.idx);el.classList.toggle('playing',p);if(p&&!first)first=el});
+      if(first){const r=first.getBoundingClientRect(),b=box.getBoundingClientRect();if(r.top<b.top||r.bottom>b.bottom)box.scrollTop+=r.top-b.top-60}
+      requestAnimationFrame(cursor)})();
   }
-  function pbStop(){if(!pb)return;clearTimeout(pb.timer);const t=ctx.currentTime;for(const n of pb.nodes){try{n.stop(t)}catch{}}pb=null;$('txPlay').textContent='▶ Ascolta';$('txPlay').classList.remove('on')}
-  $('txPlay').onclick=txPlay;
+  function pbStop(){if(!pb)return;clearTimeout(pb.timer);const t=ctx.currentTime;for(const n of pb.nodes){try{n.stop(t)}catch{}}pb=null;$('txPlay').textContent='▶ Ascolta';$('txPlay').classList.remove('on');
+    $('score').querySelectorAll('.playing').forEach(el=>el.classList.remove('playing'))}
+  $('txPlay').onclick=()=>txPlay();
+  // ----- modifica a mano: clicca una nota per cambiarla, spostarla di corda o eliminarla -----
+  const ITN=['Do','Do#','Re','Re#','Mi','Fa','Fa#','Sol','Sol#','La','La#','Si'], itName=m=>ITN[m%12];
+  tx.sel=null;
+  function marks(){$('score').querySelectorAll('[data-idx]').forEach(el=>el.classList.toggle('sel',+el.dataset.idx===tx.sel))}
+  function selectNote(i){tx.sel=i!=null&&tx.notes[i]&&!tx.on?i:null;marks();renderEdit()}
+  function renderEdit(){
+    const box=$('txEdit'),n=tx.notes[tx.sel],e=tx.evMap?.get(tx.sel);
+    if(tx.sel==null||!n||!e||tx.on){box.hidden=true;return}
+    box.hidden=false;
+    const opts=OPEN.map((o,i)=>{const fr=n.m-o;return`<option value="${i+1}" ${fr<0||fr>22?'disabled':''} ${e.s===i+1?'selected':''}>${i+1}ª (${['Mi','Si','Sol','Re','La','Mi'][i]})</option>`}).join('');
+    box.innerHTML=`<b>Nota: ${itName(n.m)}</b><button id="eDn" title="Freccia giù">♭ −½</button><button id="eUp" title="Freccia su">♯ +½</button>
+      <label>Corda</label><select id="eStr">${opts}</select><label>Tasto</label><input id="eFr" type="number" min="0" max="22" value="${e.fr??0}">
+      <button id="ePlay">▶ Ascolta da qui</button><button id="eDel" title="Tasto Canc">Elimina nota</button><span style="flex:1"></span>
+      <span style="color:#c7c7cc;font-size:12px">↑↓ cambia nota · ←→ nota vicina · Esc chiude</span><button id="eOk">Fine</button>`;
+    $('eDn').onclick=()=>edShift(-1);$('eUp').onclick=()=>edShift(1);
+    $('eStr').onchange=ev=>{const st=+ev.target.value,fr=n.m-OPEN[st-1];if(fr>=0&&fr<=22){n.s=st;edCommit(false)}};
+    $('eFr').onchange=ev=>{const fr=Math.max(0,Math.min(22,Math.round(+ev.target.value||0))),st=e.s||1;n.m=OPEN[st-1]+fr;n.s=st;edCommit(true)};
+    $('ePlay').onclick=()=>txPlay(tx.sel);$('eDel').onclick=edDel;$('eOk').onclick=()=>selectNote(null);
+  }
+  function edShift(d){const n=tx.notes[tx.sel];if(!n)return;n.m=Math.max(38,Math.min(90,n.m+d));if(n.s){const fr=n.m-OPEN[n.s-1];if(fr<0||fr>22)delete n.s}edCommit(true)}
+  function edDel(){if(tx.sel==null)return;tx.notes.splice(tx.sel,1);tx.sel=tx.notes.length?Math.min(tx.sel,tx.notes.length-1):null;edCommit(false)}
+  function edCommit(sound){
+    pbStop();
+    const t=takes.find(x=>x.id===tx.takeId);
+    if(t){const o=tx.origin??0;t.notes=tx.notes.map(x=>({m:x.m,t0:x.t0-o,t1:x.t1-o,...(x.s?{s:x.s}:{})}));saveTakes();renderTakes()}
+    tx.dirty=true;txDraw(true);
+    const n=tx.notes[tx.sel];if(sound&&n){const keep=pb;pb={nodes:[]};pluck(n.m,ctx.currentTime+0.02,0.5);pb=keep}
+  }
+  $('score').addEventListener('click',e=>{const el=e.target.closest('[data-idx]');selectNote(el?+el.dataset.idx:null)});
+  $('score').addEventListener('dblclick',e=>{const el=e.target.closest('[data-idx]');if(el)txPlay(+el.dataset.idx)});
   // ----- trascrizioni salvate (una per ogni cosa suonata durante la lezione) -----
   let takes=store.get('takes',[]);
   const saveTakes=()=>store.set('takes',takes);
@@ -792,13 +842,13 @@ async function teacher(){
     const n=(takes.reduce((m,t)=>Math.max(m,t.n||0),0))+1;
     const t={id:Date.now(),n,name:`Esercizio ${n}`,when:`${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`,
       spb:tx.spb,meter:$('meterSel').value,mode:$('txMode').value,
-      notes:tx.notes.map(x=>({m:x.m,t0:x.t0-o,t1:x.t1-o})),chords:tx.chords.map(c=>({root:c.root,k:c.k,bass:c.bass,key:c.key,t:c.t-o}))};
+      notes:tx.notes.map(x=>({m:x.m,t0:x.t0-o,t1:x.t1-o,...(x.s?{s:x.s}:{})})),chords:tx.chords.map(c=>({root:c.root,k:c.k,bass:c.bass,key:c.key,t:c.t-o}))};
     takes.unshift(t); saveTakes(); txLoad(t,true);
   }
   function txLoad(t,keepView){
     if(tx.on)return;
     pbStop?.();
-    tx.notes=t.notes.map(x=>({...x}));tx.chords=t.chords.map(c=>({...c}));tx.origin=0;tx.spb=t.spb;tx.cur=null;tx.takeId=t.id;tx.name=t.name;
+    tx.notes=t.notes.map(x=>({...x}));tx.chords=t.chords.map(c=>({...c}));tx.origin=0;tx.spb=t.spb;tx.cur=null;tx.takeId=t.id;tx.name=t.name;tx.sel=null;
     $('meterSel').value=t.meter; if(!keepView)$('txMode').value=t.mode;
     tx.dirty=true; txDraw(true); renderTakes();
     $('txHint').textContent=`${t.name}: ${t.notes.length} note e ${t.chords.length} accordi, a ${Math.round(60/t.spb)} BPM.`;
@@ -822,7 +872,7 @@ async function teacher(){
   }
   renderTakes();
   $('txBtn').onclick=()=>tx.on?txStop():txStart();
-  $('txClear').onclick=()=>{tx.takeId=null;tx.name=null;renderTakes();tx.notes=[];tx.chords=[];tx.cur=null;tx.origin=tx.on&&metOn?tx.origin:null;tx.dirty=true;txDraw(true)};
+  $('txClear').onclick=()=>{tx.sel=null;tx.takeId=null;tx.name=null;renderTakes();tx.notes=[];tx.chords=[];tx.cur=null;tx.origin=tx.on&&metOn?tx.origin:null;tx.dirty=true;txDraw(true)};
   $('txXml').onclick=()=>txXml();
   $('txPdf').onclick=()=>txPdf();
   $('txCopy').onclick=()=>{const s=txAscii();if(!s)return;navigator.clipboard?.writeText(s).then(()=>{$('txCopy').textContent='Copiata';setTimeout(()=>$('txCopy').textContent='Copia tablatura (testo)',1500)})};
@@ -876,6 +926,9 @@ async function teacher(){
     // la barra spaziatrice ferma tutto anche dopo aver toccato un cursore o un menu (non mentre scrivi un nome)
     if(e.code==='Space'&&!e.target.matches('input[type=text],input[type=number],textarea')){e.preventDefault();e.target.blur?.();if(!e.repeat)stopAll();return}
     if(e.target.matches('input,select'))return;
+    if(tx.sel!=null&&!tx.on){const k=e.key,h={ArrowUp:()=>edShift(1),ArrowDown:()=>edShift(-1),ArrowLeft:()=>selectNote(Math.max(0,tx.sel-1)),
+      ArrowRight:()=>selectNote(Math.min(tx.notes.length-1,tx.sel+1)),Delete:edDel,Backspace:edDel,Escape:()=>selectNote(null),Enter:()=>txPlay(tx.sel)}[k];
+      if(h){e.preventDefault();h();return}}
     if(e.key==='ArrowRight'||e.key==='PageDown')$('pgNext').click();
     if(e.key==='ArrowLeft'||e.key==='PageUp')$('pgPrev').click();
     if(/^[0-4]$/.test(e.key))recall(+e.key);
