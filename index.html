@@ -116,7 +116,7 @@ input[type=file]::file-selector-button{background:#3a3a3c;color:var(--ink);borde
 <!-- TEACHER -->
 <div id="tview" hidden>
 <header>
-  <h1>Studio lezioni chitarra</h1><span class="ver" title="Versione dell'app">v. 18.12 · 4</span>
+  <h1>Studio lezioni chitarra</h1><span class="ver" title="Versione dell'app">v. 18.12 · 5</span>
   <div id="status"><span class="dot" id="dot"></span><span id="stxt">Non collegato</span></div>
   <span class="sp"></span>
   <button id="recBtn">Registra lezione</button>
@@ -146,7 +146,7 @@ input[type=file]::file-selector-button{background:#3a3a3c;color:var(--ink);borde
       </div>
       <div class="row" style="margin-top:8px"><button id="chVideo">Mostra accordo nel video</button></div>
       <p class="hint" id="txHint">Note singole: melodie, scale, riff, assoli. Accordi: riconosce il nome (maggiore, minore, 7, maj7, m7, sus, dim, aug, power chord, rivolti con il basso) e lo scrive sopra la battuta. Il ritmo segue i BPM e il tempo del metronomo. Con suoni distorti funziona meglio un canale pulito, se il Quad Cortex lo manda via USB.</p>
-      <div class="scorebar"><button id="txPlay" class="big">▶ Ascolta</button><button id="txClear" title="Pulisce lo spartito: le trascrizioni salvate restano">✕ Pulisci</button><span class="sp" style="flex:1"></span><button id="txXml">Scarica MusicXML</button><button id="txCopy">Copia tablatura (testo)</button></div>
+      <div class="scorebar"><button id="txPlay" class="big">▶ Ascolta</button><button id="txClear" title="Pulisce lo spartito: le trascrizioni salvate restano">✕ Pulisci</button><span class="sp" style="flex:1"></span><button id="txPdf">Scarica PDF</button><button id="txXml">Scarica MusicXML</button><button id="txCopy">Copia tablatura (testo)</button></div>
       <div id="score"></div>
       <h2 style="margin:14px 0 6px;color:var(--ink)">Trascrizioni salvate <span id="takeCount" style="color:var(--mute);font-weight:400"></span></h2>
       <ul id="takes"></ul>
@@ -593,14 +593,21 @@ async function teacher(){
     let bars=txBars(); box.innerHTML='';
     if(!bars.length){box.innerHTML='<p style="padding:16px;color:#555">Premi «Trascrivi» e suona: qui compaiono pentagramma e tablatura.</p>';return}
     const live=tx.on&&bars.length>8, first=live?bars.length-8:0; if(live)bars=bars.slice(first);
-    const W=Math.max(320,box.clientWidth-24), per=Math.max(1,Math.floor(W/270)), mw=W/per, lines=Math.ceil(bars.length/per);
+    drawBars(box,bars,first,{W:Math.max(320,box.clientWidth-24),perW:270});
+    box.scrollTop=box.scrollHeight;
+  }
+  // disegna pentagramma e tablatura di alcune battute dentro box (usato a schermo e per il PDF)
+  function drawBars(box,bars,first,{W,perW}){
+    const VF=window.Vex.Flow;
+    const per=Math.max(1,Math.floor(W/perW)), mw=W/per, lines=Math.ceil(bars.length/per);
     const onlyCh=$('txMode').value==='chords', LH=onlyCh?120:240;
     const r=new VF.Renderer(box,VF.Renderer.Backends.SVG); r.resize(W+20,lines*LH+30); const c=r.getContext();
-    let prevLast=null;
+    let prevLast=null, prevLine=-1;
     bars.forEach((segs,i)=>{
+      const line=Math.floor(i/per);
       const x=10+(i%per)*mw, y=20+Math.floor(i/per)*LH, head=i%per===0;
       const st=new VF.Stave(x,y,mw), tb=new VF.TabStave(x,y+95,mw);
-      if(head){st.addClef('treble','default','8vb');tb.addClef('tab');if(i===0&&!live)st.addTimeSignature(`${$('meterSel').value}/4`)}
+      if(head){st.addClef('treble','default','8vb');tb.addClef('tab');if(first+i===0)st.addTimeSignature(`${$('meterSel').value}/4`)}
       st.setMeasure(first+i+1); st.setContext(c).draw();
       const nx0=st.getNoteStartX()+6, nx1=st.getNoteEndX()-8, Lq=4*+$('meterSel').value;
       c.save(); c.setFont('Arial',16,'bold'); c.setFillStyle('#111');
@@ -623,7 +630,7 @@ async function teacher(){
             else{const wm=sg.e.m+12,nm=NN[wm%12];n=new VF.StaveNote({keys:[nm[0].toLowerCase()+'/'+(Math.floor(wm/12)-1)],duration:d,clef:'treble'});
               if(nm[1])n.addModifier(new VF.Accidental('#'),0);
               tn=new VF.TabNote({positions:[{str:sg.e.s||1,fret:sg.e.fr??'?'}],duration:d});
-              if(k>0||sg.tieIn)ties.push([notes.at(-1)??(k===0?prevLast:null),n])}
+              if(k>0||sg.tieIn)ties.push([notes.at(-1)??(k===0?prevLast:null),n,!notes.length&&prevLine!==line])}
             if(dot){VF.Dot.buildAndAttach([n],{all:true})}
             notes.push(n);tabs.push(tn)});
         }
@@ -633,11 +640,45 @@ async function teacher(){
         new VF.Formatter().joinVoices([v]).joinVoices([tv]).format([v,tv],fw);
         const beams=VF.Beam.generateBeams(notes.filter(n=>!n.isRest()));
         v.draw(c,st);tv.draw(c,tb);beams.forEach(b=>b.setContext(c).draw());
-        ties.forEach(([a,b])=>{if(a&&b&&!a.isRest())new VF.StaveTie({first_note:a,last_note:b,first_indices:[0],last_indices:[0]}).setContext(c).draw()});
-        prevLast=notes.at(-1);
+        ties.forEach(([a,b,cross])=>{if(!a||!b||a.isRest())return;
+          // legatura che va a capo: metà a fine riga e metà a inizio riga, come negli spartiti stampati
+          if(cross){new VF.StaveTie({first_note:a,last_note:null,first_indices:[0],last_indices:[0]}).setContext(c).draw();new VF.StaveTie({first_note:null,last_note:b,first_indices:[0],last_indices:[0]}).setContext(c).draw()}
+          else new VF.StaveTie({first_note:a,last_note:b,first_indices:[0],last_indices:[0]}).setContext(c).draw()});
+        prevLast=notes.at(-1); prevLine=line;
       }catch(e){console.warn('battuta',i,e)}
     });
-    box.scrollTop=box.scrollHeight;
+    return {LH,per,H:lines*LH+30};
+  }
+  // ----- PDF (A4): titolo, pentagramma, tablatura e accordi -----
+  const loadJs=src=>new Promise((ok,ko)=>{if(document.querySelector(`script[src="${src}"]`))return ok();const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=()=>ko(new Error('Impossibile caricare '+src));document.head.append(e)});
+  async function txPdf(name){
+    const bars=txBars(); if(!bars.length)return; name=name||tx.name||'Trascrizione';
+    const btn=$('txPdf'), old=btn.textContent; btn.textContent='Preparo il PDF…'; btn.disabled=true;
+    try{
+      await loadJs('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+      await loadJs('https://cdn.jsdelivr.net/npm/svg2pdf.js@2.2.3/dist/svg2pdf.umd.min.js');
+      const doc=new window.jspdf.jsPDF({unit:'mm',format:'a4'});
+      const W=740, perW=240, per=Math.floor(W/perW), s=190/(W+20);
+      const onlyCh=$('txMode').value==='chords', LH=onlyCh?120:240;
+      const top1=30, top=14, bottom=287;
+      let i=0, page=0;
+      while(i<bars.length){
+        if(page>0)doc.addPage();
+        if(page===0){doc.setFont('helvetica','bold');doc.setFontSize(17);doc.text(name,10,15);
+          doc.setFont('helvetica','normal');doc.setFontSize(10);doc.setTextColor(90);doc.text(`Tempo: ${Math.round(60/(tx.spb||0.6667))} BPM   ·   ${$('meterSel').value}/4`,10,22);doc.setTextColor(0)}
+        const y0=page===0?top1:top, nLines=Math.max(1,Math.floor((bottom-y0)/(LH*s))), take=nLines*per;
+        const div=document.createElement('div'); div.style.cssText=`position:fixed;left:-10000px;top:0;width:${W+20}px;background:#fff`; document.body.append(div);
+        const res=drawBars(div,bars.slice(i,i+take),i,{W,perW});
+        const svg=div.querySelector('svg');
+        // il PDF non capisce le dimensioni del testo in punti (10pt): le converto in pixel
+        for(const el of [svg,...svg.querySelectorAll('[font-size]')]){const v=el.getAttribute('font-size');if(v&&/pt$/.test(v))el.setAttribute('font-size',(parseFloat(v)*4/3).toFixed(2)+'px')}
+        await doc.svg(svg,{x:10,y:y0,width:(W+20)*s,height:res.H*s}); div.remove();
+        doc.setFontSize(8);doc.setTextColor(140);doc.text(`${page+1}`,200,292,{align:'right'});doc.setTextColor(0);
+        i+=take; page++;
+      }
+      doc.save(name.replace(/[^\w\sàèéìòù'-]/gi,'').trim().replace(/\s+/g,'-')+'.pdf');
+    }catch(e){console.warn(e);$('txHint').textContent='Non riesco a creare il PDF: controlla la connessione a internet. ('+e.message+')'}
+    finally{btn.textContent=old;btn.disabled=false}
   }
   setInterval(()=>tx.on&&(tx.dirty=true,txDraw()),400);
   function txXml(name){
@@ -738,6 +779,7 @@ async function teacher(){
       li.append(nm,meta,
         b('Apri',()=>txLoad(t)),
         b('▶',()=>{txLoad(t);pbStop();txPlay()}),
+        b('PDF',()=>{txLoad(t);txPdf(t.name)}),
         b('MusicXML',()=>{txLoad(t);txXml(t.name)}),
         b('Elimina',e=>{const x=e.currentTarget;if(x.dataset.sure){takes=takes.filter(y=>y!==t);saveTakes();if(tx.takeId===t.id){tx.takeId=null;tx.notes=[];tx.chords=[];tx.dirty=true;txDraw(true)}renderTakes()}else{x.dataset.sure=1;x.textContent='Conferma';x.style.background='#ff453a';setTimeout(()=>{if(x.isConnected){delete x.dataset.sure;x.textContent='Elimina';x.style.background=''}},3000)}}));
       ul.append(li)});
@@ -746,6 +788,7 @@ async function teacher(){
   $('txBtn').onclick=()=>tx.on?txStop():txStart();
   $('txClear').onclick=()=>{tx.takeId=null;tx.name=null;renderTakes();tx.notes=[];tx.chords=[];tx.cur=null;tx.origin=tx.on&&metOn?tx.origin:null;tx.dirty=true;txDraw(true)};
   $('txXml').onclick=()=>txXml();
+  $('txPdf').onclick=()=>txPdf();
   $('txCopy').onclick=()=>{const s=txAscii();if(!s)return;navigator.clipboard?.writeText(s).then(()=>{$('txCopy').textContent='Copiata';setTimeout(()=>$('txCopy').textContent='Copia tablatura (testo)',1500)})};
   $('txIn').onchange=e=>{store.set('txIn',e.target.value);txConnect()};
   for(const k of ['txMode','chNames']){const v=store.get(k,null);if(v!==null)$(k).value=v;$(k).onchange=e=>{store.set(k,e.target.value);$('chordNow').textContent=chName(tx.chNow);tx.dirty=true;txDraw(true)}}
