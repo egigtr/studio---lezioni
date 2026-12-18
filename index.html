@@ -126,7 +126,7 @@ input[type=file]::file-selector-button{background:#3a3a3c;color:var(--ink);borde
 <!-- TEACHER -->
 <div id="tview" hidden>
 <header>
-  <h1>Studio lezioni chitarra</h1><span class="ver" title="Versione dell'app">v. 18.12 · 11</span>
+  <h1>Studio lezioni chitarra</h1><span class="ver" title="Versione dell'app">v. 18.12 · 12</span>
   <div id="status"><span class="dot" id="dot"></span><span id="stxt">Non collegato</span></div>
   <span class="sp"></span>
   <button id="stopAll" title="Ferma trascrizione, base, metronomo e riascolto (barra spaziatrice)">■ Ferma tutto <span class="kbd">Spazio</span></button><button id="stopPd" class="pd" title="Collega «Ferma tutto» a un footswitch MIDI">Pedale</button>
@@ -559,7 +559,7 @@ async function teacher(){
     const spb=60/(+$('bpm').value||90), bar=spb*+$('meterSel').value;
     // con il metronomo acceso le battute partono dal suo primo tempo, altrimenti dalla prima nota
     tx.origin=metOn?metStart+Math.ceil((ctx.currentTime-metStart-0.15)/bar)*bar:null;
-    tx.notes=[];tx.chords=[];tx.cur=null;tx.cand=null;tx.spb=spb;tx.on=true;tx.sel=null;tx.dirty=true;tx.chNow=null;tx.takeId=null;tx.name=null;renderTakes();
+    tx.notes=[];tx.chords=[];tx.cur=null;tx.cand=null;tx.spb=spb;tx.on=true;tx.sel=null;tx.rest=null;tx.dirty=true;tx.chNow=null;tx.takeId=null;tx.name=null;renderTakes();
     $('txBtn').textContent='Ferma trascrizione';$('txBtn').classList.add('on');
     $('txHint').textContent=metOn?'Trascrivo: le battute seguono il metronomo.':`Trascrivo a ${Math.round(60/spb)} BPM: la prima nota che suoni è il primo tempo della battuta.`;
   }
@@ -596,7 +596,7 @@ async function teacher(){
     for(const n of all){const b=Math.floor(Math.max(0,Math.round((n.t0-tx.origin)/g))/4);dens[b]=(dens[b]||0)+1}
     const qz=x=>{const s=Math.max(0,Math.round(x/g)),u=(dens[Math.floor(s/4)]||0)>2?1:U;return Math.round(x/g/u)*u};
     const u=1;
-    all.forEach((n,ni)=>{let q0=qz(n.t0-tx.origin),q1=qz(n.t1-tx.origin);if(q0<0)q0=0;if(q1<=q0)q1=q0+u;
+    all.forEach((n,ni)=>{let q0=n.q0??qz(n.t0-tx.origin),q1=n.q1??qz(n.t1-tx.origin);if(q0<0)q0=0;if(q1<=q0)q1=q0+u;
       const pr=ev.at(-1);if(pr){if(q0<pr.q1){pr.q1=q0;if(pr.q1<=pr.q0){ev.pop()}}}
       if(ev.at(-1)&&q0<ev.at(-1).q1)q0=ev.at(-1).q1; if(q1<=q0)q1=q0+1;
       ev.push({q0,q1,m:n.m,idx:ni})});
@@ -664,10 +664,11 @@ async function teacher(){
       }
       tb.setContext(c).draw();
       if(head)new VF.StaveConnector(st,tb).setType('singleLeft').setContext(c).draw();
-      const notes=[],tabs=[],ties=[],links=[];
+      const notes=[],tabs=[],ties=[],links=[],rests=[];
       try{
+        let rq=(first+i)*Lq;
         for(const sg of segs){
-          const parts=split(sg.len);
+          const parts=split(sg.len), rq0=rq; rq+=sg.len;
           parts.forEach(([,d,dot],k)=>{
             let n,tn;
             if(sg.rest){n=new VF.StaveNote({keys:['b/4'],duration:d+'r',clef:'treble'});tn=new VF.GhostNote({duration:d})}
@@ -676,7 +677,7 @@ async function teacher(){
               tn=new VF.TabNote({positions:[{str:sg.e.s||1,fret:sg.e.fr??'?'}],duration:d});
               if(k>0||sg.tieIn)ties.push([notes.at(-1)??(k===0?prevLast:null),n,!notes.length&&prevLine!==line])}
             if(dot){VF.Dot.buildAndAttach([n],{all:true})}
-            notes.push(n);tabs.push(tn);if(!sg.rest)links.push([sg.e.idx,n,tn])});
+            notes.push(n);tabs.push(tn);if(!sg.rest)links.push([sg.e.idx,n,tn]);else rests.push([rq0,sg.len,n])});
         }
         const v=new VF.Voice({num_beats:+$('meterSel').value,beat_value:4}).setMode(VF.Voice.Mode.SOFT).addTickables(notes);
         const tv=new VF.Voice({num_beats:+$('meterSel').value,beat_value:4}).setMode(VF.Voice.Mode.SOFT).addTickables(tabs);
@@ -686,7 +687,9 @@ async function teacher(){
         const mt=+$('meterSel').value, grp=mt===4?[new VF.Fraction(4,8)]:[new VF.Fraction(2,8)];
         const beams=VF.Beam.generateBeams(notes,{groups:grp,beam_rests:false,maintain_stem_directions:false});
         v.draw(c,st);tv.draw(c,tb);beams.forEach(b=>b.setContext(c).draw());
-        for(const [idx,...els] of links)for(const x of els){const el=x.getSVGElement?.()||document.getElementById('vf-'+x.getAttribute?.('id'));if(el)el.dataset.idx=idx}
+        const elOf=x=>x.getSVGElement?.()||document.getElementById('vf-'+x.getAttribute?.('id'));
+        for(const [idx,...els] of links)for(const x of els){const el=elOf(x);if(el)el.dataset.idx=idx}
+        for(const [q,len,x] of rests){const el=elOf(x);if(el){el.dataset.rest=q;el.dataset.rlen=len}}
         ties.forEach(([a,b,cross])=>{if(!a||!b||a.isRest())return;
           // legatura che va a capo: metà a fine riga e metà a inizio riga, come negli spartiti stampati
           if(cross){new VF.StaveTie({first_note:a,last_note:null,first_indices:[0],last_indices:[0]}).setContext(c).draw();new VF.StaveTie({first_note:null,last_note:b,first_indices:[0],last_indices:[0]}).setContext(c).draw()}
@@ -807,16 +810,43 @@ async function teacher(){
   const ITN=['Do','Do#','Re','Re#','Mi','Fa','Fa#','Sol','Sol#','La','La#','Si'], itName=m=>ITN[m%12];
   tx.sel=null;
   function marks(){$('score').querySelectorAll('[data-idx]').forEach(el=>el.classList.toggle('sel',+el.dataset.idx===tx.sel))}
-  function selectNote(i){tx.sel=i!=null&&tx.notes[i]&&!tx.on?i:null;marks();renderEdit()}
+  function selectNote(i){tx.rest=null;tx.sel=i!=null&&tx.notes[i]&&!tx.on?i:null;marks();renderEdit()}
+  // da qui in poi le note hanno la posizione fissa in sedicesimi: quello che vedi è quello che resta
+  function freeze(){
+    if(tx.notes.every(n=>n.q0!=null))return; txBars();
+    const keep=tx.notes[tx.sel];
+    tx.notes=tx.notes.filter((n,i)=>{const e=tx.evMap.get(i);if(!e)return false;n.q0=e.q0;n.q1=e.q1;return true});
+    const k=tx.notes.indexOf(keep);tx.sel=k<0?null:k;
+  }
+  const ripple=k=>{const a=tx.notes[k],b=tx.notes[k+1];if(a&&b&&a.q1>b.q0){const d=a.q1-b.q0;for(let j=k+1;j<tx.notes.length;j++){tx.notes[j].q0+=d;tx.notes[j].q1+=d}}};
+  function edDur(len){freeze();const n=tx.notes[tx.sel];if(!n)return;n.q1=n.q0+len;ripple(tx.sel);edCommit(false)}
+  function edMove(d){freeze();const k=tx.sel,n=tx.notes[k];if(!n)return;const len=n.q1-n.q0,q=n.q0+d,pr=tx.notes[k-1];
+    if(q<0)return;
+    if(pr&&q<pr.q1){if(q<=pr.q0){$('eMsg').textContent='Non c\'è spazio: accorcia o elimina la nota prima.';return}pr.q1=q} // la nota prima si accorcia
+    n.q0=q;n.q1=q+len;ripple(k);edCommit(false)} // le note dopo vengono spinte avanti se serve
+  function edAddAfter(){freeze();const k=tx.sel,n=tx.notes[k];if(!n)return;const len=n.q1-n.q0;
+    tx.notes.splice(k+1,0,{m:n.m,q0:n.q1,q1:n.q1+len,...(n.s?{s:n.s}:{})});tx.sel=k+1;ripple(k+1);edCommit(true)}
+  function edAddAt(q,rlen){freeze();let k=tx.notes.findIndex(n=>n.q0>=q);if(k<0)k=tx.notes.length;
+    const pr=tx.notes[k-1],nx=tx.notes[k],len=Math.min(rlen,pr?pr.q1-pr.q0:2);
+    tx.notes.splice(k,0,{m:(pr||nx)?.m??52,q0:q,q1:q+len});tx.rest=null;tx.sel=k;ripple(k);edCommit(true)}
   function renderEdit(){
     const box=$('txEdit'),n=tx.notes[tx.sel],e=tx.evMap?.get(tx.sel);
+    if(tx.rest&&!tx.on){box.hidden=false;
+      box.innerHTML=`<b>Pausa</b><button id="eAddR">＋ Metti una nota qui</button><span style="flex:1"></span><button id="eOk">Fine</button>`;
+      $('eAddR').onclick=()=>edAddAt(tx.rest.q,tx.rest.len);$('eOk').onclick=()=>selectNote(null);return}
     if(tx.sel==null||!n||!e||tx.on){box.hidden=true;return}
+    const len=e.q1-e.q0, DUR=[[1,'Sedicesimo'],[2,'Ottavo'],[3,'Ottavo puntato'],[4,'Quarto'],[6,'Quarto puntato'],[8,'Metà'],[12,'Metà puntata'],[16,'Intero']];
+    const dopts=(DUR.some(d=>d[0]===len)?'':`<option value="${len}" selected>${len} sedicesimi</option>`)+DUR.map(([v,t])=>`<option value="${v}" ${v===len?'selected':''}>${t}</option>`).join('');
     box.hidden=false;
     const opts=OPEN.map((o,i)=>{const fr=n.m-o;return`<option value="${i+1}" ${fr<0||fr>22?'disabled':''} ${e.s===i+1?'selected':''}>${i+1}ª (${['Mi','Si','Sol','Re','La','Mi'][i]})</option>`}).join('');
     box.innerHTML=`<b>Nota: ${itName(n.m)}</b><button id="eDn" title="Freccia giù">♭ −½</button><button id="eUp" title="Freccia su">♯ +½</button>
       <label>Corda</label><select id="eStr">${opts}</select><label>Tasto</label><input id="eFr" type="number" min="0" max="22" value="${e.fr??0}">
+      <label>Durata</label><select id="eDur">${dopts}</select>
+      <label>Sposta</label><button id="eL" title="Maiusc + ←">◀</button><button id="eR" title="Maiusc + →">▶</button>
+      <button id="eAdd" title="Aggiunge una nota dopo questa">＋ Nota dopo</button>
       <button id="ePlay">▶ Ascolta da qui</button><button id="eDel" title="Tasto Canc">Elimina nota</button><span style="flex:1"></span>
-      <span style="color:#c7c7cc;font-size:12px">↑↓ cambia nota · ←→ nota vicina · Esc chiude</span><button id="eOk">Fine</button>`;
+      <span style="color:#c7c7cc;font-size:12px" id="eMsg">↑↓ nota · ←→ nota vicina · Maiusc+←→ sposta · Esc chiude</span><button id="eOk">Fine</button>`;
+    $('eDur').onchange=ev=>edDur(+ev.target.value);$('eL').onclick=()=>edMove(-1);$('eR').onclick=()=>edMove(1);$('eAdd').onclick=edAddAfter;
     $('eDn').onclick=()=>edShift(-1);$('eUp').onclick=()=>edShift(1);
     $('eStr').onchange=ev=>{const st=+ev.target.value,fr=n.m-OPEN[st-1];if(fr>=0&&fr<=22){n.s=st;edCommit(false)}};
     $('eFr').onchange=ev=>{const fr=Math.max(0,Math.min(22,Math.round(+ev.target.value||0))),st=e.s||1;n.m=OPEN[st-1]+fr;n.s=st;edCommit(true)};
@@ -827,12 +857,16 @@ async function teacher(){
   function edCommit(sound){
     pbStop();
     const t=takes.find(x=>x.id===tx.takeId);
-    if(t){const o=tx.origin??0;t.notes=tx.notes.map(x=>({m:x.m,t0:x.t0-o,t1:x.t1-o,...(x.s?{s:x.s}:{})}));saveTakes();renderTakes()}
+    if(tx.origin==null)tx.origin=0;
+    const g=(tx.spb||0.6667)/4;for(const x of tx.notes)if(x.q0!=null){x.t0=tx.origin+x.q0*g;x.t1=tx.origin+x.q1*g}
+    if(t){const o=tx.origin;t.notes=tx.notes.map(packNote(o));saveTakes();renderTakes()}
     tx.dirty=true;txDraw(true);
     const n=tx.notes[tx.sel];if(sound&&n){const keep=pb;pb={nodes:[]};pluck(n.m,ctx.currentTime+0.02,0.5);pb=keep}
   }
-  $('score').addEventListener('click',e=>{const el=e.target.closest('[data-idx]');selectNote(el?+el.dataset.idx:null)});
+  $('score').addEventListener('click',e=>{const el=e.target.closest('[data-idx]');if(el)return selectNote(+el.dataset.idx);
+    const r=e.target.closest('[data-rest]');selectNote(null);if(r&&!tx.on){tx.rest={q:+r.dataset.rest,len:+r.dataset.rlen};r.classList.add('sel');renderEdit()}});
   $('score').addEventListener('dblclick',e=>{const el=e.target.closest('[data-idx]');if(el)txPlay(+el.dataset.idx)});
+  const packNote=o=>x=>({m:x.m,t0:x.t0-o,t1:x.t1-o,...(x.s?{s:x.s}:{}),...(x.q0!=null?{q0:x.q0,q1:x.q1}:{})});
   // ----- trascrizioni salvate (una per ogni cosa suonata durante la lezione) -----
   let takes=store.get('takes',[]);
   const saveTakes=()=>store.set('takes',takes);
@@ -842,13 +876,13 @@ async function teacher(){
     const n=(takes.reduce((m,t)=>Math.max(m,t.n||0),0))+1;
     const t={id:Date.now(),n,name:`Esercizio ${n}`,when:`${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`,
       spb:tx.spb,meter:$('meterSel').value,mode:$('txMode').value,
-      notes:tx.notes.map(x=>({m:x.m,t0:x.t0-o,t1:x.t1-o,...(x.s?{s:x.s}:{})})),chords:tx.chords.map(c=>({root:c.root,k:c.k,bass:c.bass,key:c.key,t:c.t-o}))};
+      notes:tx.notes.map(packNote(o)),chords:tx.chords.map(c=>({root:c.root,k:c.k,bass:c.bass,key:c.key,t:c.t-o}))};
     takes.unshift(t); saveTakes(); txLoad(t,true);
   }
   function txLoad(t,keepView){
     if(tx.on)return;
     pbStop?.();
-    tx.notes=t.notes.map(x=>({...x}));tx.chords=t.chords.map(c=>({...c}));tx.origin=0;tx.spb=t.spb;tx.cur=null;tx.takeId=t.id;tx.name=t.name;tx.sel=null;
+    tx.notes=t.notes.map(x=>({...x}));tx.chords=t.chords.map(c=>({...c}));tx.origin=0;tx.spb=t.spb;tx.cur=null;tx.takeId=t.id;tx.name=t.name;tx.sel=null;tx.rest=null;
     $('meterSel').value=t.meter; if(!keepView)$('txMode').value=t.mode;
     tx.dirty=true; txDraw(true); renderTakes();
     $('txHint').textContent=`${t.name}: ${t.notes.length} note e ${t.chords.length} accordi, a ${Math.round(60/t.spb)} BPM.`;
@@ -872,7 +906,7 @@ async function teacher(){
   }
   renderTakes();
   $('txBtn').onclick=()=>tx.on?txStop():txStart();
-  $('txClear').onclick=()=>{tx.sel=null;tx.takeId=null;tx.name=null;renderTakes();tx.notes=[];tx.chords=[];tx.cur=null;tx.origin=tx.on&&metOn?tx.origin:null;tx.dirty=true;txDraw(true)};
+  $('txClear').onclick=()=>{tx.sel=null;tx.rest=null;tx.takeId=null;tx.name=null;renderTakes();tx.notes=[];tx.chords=[];tx.cur=null;tx.origin=tx.on&&metOn?tx.origin:null;tx.dirty=true;txDraw(true)};
   $('txXml').onclick=()=>txXml();
   $('txPdf').onclick=()=>txPdf();
   $('txCopy').onclick=()=>{const s=txAscii();if(!s)return;navigator.clipboard?.writeText(s).then(()=>{$('txCopy').textContent='Copiata';setTimeout(()=>$('txCopy').textContent='Copia tablatura (testo)',1500)})};
@@ -926,6 +960,7 @@ async function teacher(){
     // la barra spaziatrice ferma tutto anche dopo aver toccato un cursore o un menu (non mentre scrivi un nome)
     if(e.code==='Space'&&!e.target.matches('input[type=text],input[type=number],textarea')){e.preventDefault();e.target.blur?.();if(!e.repeat)stopAll();return}
     if(e.target.matches('input,select'))return;
+    if(tx.sel!=null&&!tx.on&&e.shiftKey&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){e.preventDefault();edMove(e.key==='ArrowLeft'?-1:1);return}
     if(tx.sel!=null&&!tx.on){const k=e.key,h={ArrowUp:()=>edShift(1),ArrowDown:()=>edShift(-1),ArrowLeft:()=>selectNote(Math.max(0,tx.sel-1)),
       ArrowRight:()=>selectNote(Math.min(tx.notes.length-1,tx.sel+1)),Delete:edDel,Backspace:edDel,Escape:()=>selectNote(null),Enter:()=>txPlay(tx.sel)}[k];
       if(h){e.preventDefault();h();return}}
