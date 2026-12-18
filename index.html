@@ -168,13 +168,14 @@ input[type=file]::file-selector-button{background:#3a3a3c;color:var(--ink);borde
       <div class="shot"><button id="follow">Segui la mano (F)</button><button class="pd" id="followPd">Pedale</button></div>
       <div class="two">
         <div><label for="followHand">Quale mano</label><select id="followHand"><option value="L">Sinistra (manico)</option><option value="R">Destra</option><option value="B">Entrambe</option></select></div>
-        <div><label for="followRoom">Spazio attorno</label><input type="range" id="followRoom" min="1.6" max="6" step="0.1" value="2.6"></div>
+        <div><label for="followRoom">Spazio attorno (zoom automatico)</label><input type="range" id="followRoom" min="1.6" max="6" step="0.1" value="2.6"></div>
       </div>
       <div class="two">
         <div><label for="followSpeed">Velocità</label><select id="followSpeed"><option value="0.03">Lenta</option><option value="0.06" selected>Media</option><option value="0.12">Rapida</option></select></div>
         <div><label>&nbsp;</label><button id="hlBtn" style="width:100%">Evidenzia mano</button></div>
       </div>
-      <p class="hint" id="followHint">L'inquadratura principale segue la mano lungo la tastiera. Più sposti «Spazio attorno» a sinistra, più l'inquadratura è stretta.</p>
+      <div class="row" style="margin-top:8px"><button id="handSwap">Inverti destra/sinistra</button><button id="autoZoom">Zoom automatico</button></div>
+      <p class="hint" id="followHint">Un puntatore blu segue la mano sull'immagine: l'inquadratura resta quella della fotocamera. Con «Zoom automatico» acceso, invece, l'inquadratura si stringe sulla mano e la segue.</p>
       <p class="hint" id="shotHint">Trascina sull'anteprima per spostare, rotella o pizzico del trackpad per lo zoom. Tasti 0–4 per richiamare le inquadrature. «Pedale» collega un'inquadratura a un footswitch del Quad Cortex (MIDI via USB).</p>
       <p class="hint">iPhone: avvicinalo al Mac e comparirà nell'elenco (Camera di continuità). GoPro MAX: collegala in modalità webcam con l'app GoPro Webcam.</p>
     </section>
@@ -720,10 +721,12 @@ async function teacher(){
     s.cx=Math.min(1-lx,Math.max(lx,s.cx)); s.cy=Math.min(1-ly,Math.max(ly,s.cy));
     g.save(); if(flip){g.translate(x+w/2,0);g.scale(-1,1);g.translate(-(x+w/2),0)}
     g.drawImage(v,s.cx*w0-cw/2,s.cy*h0-ch/2,cw,ch,x,y,w,h);
-    if(follow.hl&&follow.k===k&&follow.box&&performance.now()-follow.seen<800){
-      const b=follow.box, ox=x+((b.cx*w0)-(s.cx*w0-cw/2))/cw*w, oy=y+((b.cy*h0)-(s.cy*h0-ch/2))/ch*h;
+    if((follow.hl||(follow.on&&!follow.az))&&follow.k===k&&follow.box&&performance.now()-follow.seen<800){
+      const t0=follow.box, d=follow.dbox??={...t0}; for(const q of ['cx','cy','w','h'])d[q]+=(t0[q]-d[q])*0.35;
+      const b=d, ox=x+((b.cx*w0)-(s.cx*w0-cw/2))/cw*w, oy=y+((b.cy*h0)-(s.cy*h0-ch/2))/ch*h;
       const rad=Math.max(b.w*w0/cw*w,b.h*h0/ch*h)*0.62;
       g.beginPath();g.arc(ox,oy,rad,0,Math.PI*2);g.lineWidth=5;g.strokeStyle='rgba(10,132,255,.95)';g.stroke();
+      g.beginPath();g.arc(ox,oy,7,0,Math.PI*2);g.fillStyle='rgba(10,132,255,.95)';g.fill();
     }
     g.restore();
     boxes[k]={x,y,w,h,flip,sx:cw/w/w0,sy:ch/h/h0};
@@ -824,7 +827,7 @@ async function teacher(){
     const want=$('followHand').value, hands=[];
     (res.landmarks||[]).forEach((pts,i)=>{
       // MediaPipe dà la lateralità come se l'immagine fosse specchiata: su una ripresa normale è invertita
-      const lab=res.handedness?.[i]?.[0]?.categoryName, real=lab==='Left'?'R':'L';
+      const lab=res.handedness?.[i]?.[0]?.categoryName, real=(lab==='Left')!==follow.swap?'L':'R';
       let x0=1,y0=1,x1=0,y1=0; for(const p of pts){x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x);y1=Math.max(y1,p.y)}
       hands.push({real,x0,y0,x1,y1});
     });
@@ -834,22 +837,28 @@ async function teacher(){
     const x0=Math.min(...sel.map(h=>h.x0)),y0=Math.min(...sel.map(h=>h.y0)),x1=Math.max(...sel.map(h=>h.x1)),y1=Math.max(...sel.map(h=>h.y1));
     const box={cx:(x0+x1)/2,cy:(y0+y1)/2,w:x1-x0,h:y1-y0};
     if(sel===hands&&want!=='B'&&follow.box&&Math.abs(box.cx-follow.box.cx)>.25)return;
-    follow.box=box; follow.seen=t; fh('Seguo la mano.');
+    follow.box=box; follow.seen=t; fh(follow.az?'Seguo la mano con lo zoom.':'Seguo la mano con il puntatore.');
     const w0=v.videoWidth,h0=v.videoHeight, room=+$('followRoom').value;
     // zoom: la mano (più lo spazio attorno) riempie l'inquadratura, che resta 16:9
     const ar=w0/h0, base=ar>=16/9?(16/9)/ar:1, needW=Math.max(box.w,box.h/ar*16/9)*room;
     const z=Math.min(4,Math.max(1,base/needW));
+    if(!follow.az)return; // senza zoom automatico l'inquadratura resta ferma: si muove solo il puntatore
     const vw=view[follow.k];
     // zona morta: piccoli movimenti della mano non spostano l'inquadratura
     const crop=1/vw.z;
     if(Math.abs(box.cx-vw.cx)>crop*0.08)vw.cx=box.cx;
     if(Math.abs(box.cy-vw.cy)>crop*0.10)vw.cy=box.cy;
-    if(Math.abs(z-vw.z)/vw.z>0.12)vw.z=z;
+    if(follow.az&&Math.abs(z-vw.z)/vw.z>0.12)vw.z=z;
   }
   $('follow').onclick=()=>toggleFollow();
   $('followPd').onclick=()=>learn('f');
   $('hlBtn').onclick=()=>{follow.hl=!follow.hl;store.set('hl',follow.hl);$('hlBtn').classList.toggle('on',follow.hl)};
   $('hlBtn').classList.toggle('on',follow.hl);
+  // alcune fotocamere mandano l'immagine specchiata: in quel caso destra e sinistra si invertono
+  follow.az=store.get('autoZoom',false); $('autoZoom').classList.toggle('on',follow.az);
+  $('autoZoom').onclick=()=>{follow.az=!follow.az;store.set('autoZoom',follow.az);$('autoZoom').classList.toggle('on',follow.az)};
+  follow.swap=store.get('handSwap',false); $('handSwap').classList.toggle('on',follow.swap);
+  $('handSwap').onclick=()=>{follow.swap=!follow.swap;store.set('handSwap',follow.swap);$('handSwap').classList.toggle('on',follow.swap);follow.box=null};
   for(const k of ['followHand','followRoom','followSpeed']){const v=store.get(k,null);if(v!==null)$(k).value=v;$(k).onchange=e=>store.set(k,e.target.value)}
   if(Object.keys(midiMap).length)navigator.permissions?.query({name:'midi'}).then(p=>p.state==='granted'&&startMidi()).catch(()=>{});
   renderShots();
