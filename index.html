@@ -44,8 +44,11 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 330px;min-height:calc(100%
 aside{border-left:1px solid #000;background:var(--panel);overflow-y:auto;max-height:100vh;position:sticky;top:0;align-self:start}
 section{padding:12px 14px 14px;border-bottom:1px solid #18181a}
 .meter{height:6px;background:#111;margin-top:5px;overflow:hidden}
-.meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--ok) 0 70%,var(--warn) 70% 88%,var(--rec) 88%);background-size:var(--mw,300px) 100%;
+.meter i{display:block;height:100%;width:100%;clip-path:inset(0 100% 0 0);background:linear-gradient(90deg,var(--ok) 0 80%,var(--warn) 80% 95%,var(--rec) 95%);
   -webkit-mask:repeating-linear-gradient(90deg,#000 0 3px,transparent 3px 4px);mask:repeating-linear-gradient(90deg,#000 0 3px,transparent 3px 4px)}
+.mrow{display:flex;align-items:center;gap:8px;margin-top:5px}.mrow .meter{flex:1;margin:0;position:relative;height:8px}
+.meter b{position:absolute;top:0;bottom:0;width:2px;background:#fff;left:0;opacity:.8}
+.db{font-family:var(--mono);font-size:11px;color:#d1d1d6;min-width:62px;text-align:right}
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
 .code{font-family:var(--mono);font-size:22px;letter-spacing:3px;color:#fff;background:#111;border-radius:4px;padding:4px 10px;display:inline-block;margin-top:2px}
 .hint{color:var(--mute);font-size:11.5px;margin:6px 0 0;line-height:1.4}
@@ -177,7 +180,7 @@ input[type=file]::file-selector-button{background:#3a3a3c;color:var(--ink);borde
       <div class="row" style="margin-top:8px"><button id="handSwap">Inverti destra/sinistra</button><button id="autoZoom">Zoom automatico</button></div>
       <p class="hint" id="followHint">Un puntatore blu segue la mano sull'immagine: l'inquadratura resta quella della fotocamera. Con «Zoom automatico» acceso, invece, l'inquadratura si stringe sulla mano e la segue.</p>
       <p class="hint" id="shotHint">Trascina sull'anteprima per spostare, rotella o pizzico del trackpad per lo zoom. Tasti 0–4 per richiamare le inquadrature. «Pedale» collega un'inquadratura a un footswitch del Quad Cortex (MIDI via USB).</p>
-      <p class="hint">iPhone: avvicinalo al Mac e comparirà nell'elenco (Camera di continuità). GoPro MAX: collegala in modalità webcam con l'app GoPro Webcam.</p>
+      <p class="hint">iPhone: avvicinalo al Mac e comparirà nell'elenco (Camera di continuità). Webcam USB e videocamere in modalità webcam (es. Zoom Q8): se non compaiono, chiudi Chrome con Cmd+Q e riaprilo.</p>
     </section>
 
     <section>
@@ -197,7 +200,7 @@ input[type=file]::file-selector-button{background:#3a3a3c;color:var(--ink);borde
       <select id="chan"><option value="0">1-2 (uscita principale Quad Cortex)</option><option value="2">3-4</option><option value="4">5-6</option><option value="6">7-8</option><option value="m0">Solo 1 (mono)</option></select>
       <label for="gtrVol">Volume chitarra verso l'allievo</label>
       <input type="range" id="gtrVol" min="0" max="2" step="0.01" value="1">
-      <div class="meter"><i id="gtrMeter"></i></div>
+      <div class="mrow"><div class="meter"><i id="gtrMeter"></i><b id="gtrPk"></b></div><span class="db" id="gtrDb">−∞ dB</span></div>
       <div class="row" style="margin-top:10px"><button id="gtrMon">Ascolta chitarra in cuffia</button></div>
       <p class="hint" id="chanHint">Filtri da videochiamata spenti: niente riduzione del rumore, niente controllo automatico del volume.</p>
     </section>
@@ -210,7 +213,7 @@ input[type=file]::file-selector-button{background:#3a3a3c;color:var(--ink);borde
       <select id="vChan"><option value="0">1</option><option value="1">2</option><option value="2">3</option><option value="3">4</option><option value="4">5</option><option value="5">6</option><option value="6">7</option><option value="7">8</option></select>
       <label for="vVol">Volume voce verso l'allievo</label>
       <input type="range" id="vVol" min="0" max="2.5" step="0.01" value="1">
-      <div class="meter"><i id="vMeter"></i></div>
+      <div class="mrow"><div class="meter"><i id="vMeter"></i><b id="vPk"></b></div><span class="db" id="vDb">−∞ dB</span></div>
       <div class="row" style="margin-top:10px"><button id="vMute">Muto (M)</button><button id="vNs">Riduzione rumore</button></div>
       <p class="hint" id="vHint">Microfono del Mac, un microfono USB, oppure un microfono collegato al Quad Cortex: in quel caso scegli il Quad Cortex e il canale dove arriva la voce.</p>
     </section>
@@ -334,6 +337,19 @@ async function teacher(){
     txConnect();
     if($('vMic').value===$('mic').value)startVoice();
   }
+  // indicatori di livello in dB (da −60 a 0 dBFS), come nei programmi audio, con picco che resta
+  function meterLoop(an,b,barId,pkId,dbId){
+    let hold=-99,holdT=0,shown=-99;
+    (function tick(){
+      an.getFloatTimeDomainData(b);let p=0;for(const v of b)p=Math.max(p,Math.abs(v));
+      const db=p>0?20*Math.log10(p):-99, now=performance.now();
+      shown=db>shown?db:Math.max(db,shown-1.2); // salita immediata, discesa morbida
+      if(db>hold||now-holdT>1500){hold=db;holdT=now}
+      const pct=d=>Math.max(0,Math.min(100,(d+60)/60*100));
+      $(barId).style.clipPath='inset(0 '+(100-pct(shown))+'% 0 0)'; $(pkId).style.left='calc('+pct(hold)+'% - 1px)';
+      if(now-(tick.t||0)>150){tick.t=now;$(dbId).textContent=hold<-59?'−∞ dB':(hold>-0.5?'CLIP ':'')+hold.toFixed(1).replace('-','−')+' dB';$(dbId).style.color=hold>-0.5?'#ff453a':hold>-6?'#ffd60a':'#d1d1d6'}
+      requestAnimationFrame(tick)})();
+  }
   // ---------- VOCE ----------
   const vGain=ctx.createGain(); vGain.connect(mixBus);
   const vAn=ctx.createAnalyser(); vAn.fftSize=1024; vGain.connect(vAn);
@@ -364,11 +380,11 @@ async function teacher(){
   $('vNs').onclick=()=>{vNs=!vNs;store.set('vNs',vNs);$('vNs').classList.toggle('on',vNs);startVoice()};
   $('vNs').classList.toggle('on',vNs);
   const vbuf=new Float32Array(1024);
-  (function vmeter(){vAn.getFloatTimeDomainData(vbuf);let p=0;for(const v of vbuf)p=Math.max(p,Math.abs(v));$('vMeter').style.width=Math.min(100,p*110)+'%';requestAnimationFrame(vmeter)})();
+  meterLoop(vAn,vbuf,'vMeter','vPk','vDb');
   $('gtrVol').oninput=e=>{gtrGain.gain.value=+e.target.value;store.set('gtrVol',e.target.value)};
   $('gtrMon').onclick=e=>{const on=!e.target.classList.toggle('on')?0:1;gtrMonGain.gain.value=on};
   const buf=new Float32Array(1024);
-  (function meter(){gtrAn.getFloatTimeDomainData(buf);let p=0;for(const v of buf)p=Math.max(p,Math.abs(v));$('gtrMeter').style.width=Math.min(100,p*110)+'%';requestAnimationFrame(meter)})();
+  meterLoop(gtrAn,buf,'gtrMeter','gtrPk','gtrDb');
 
   // basi
   const audio=new Audio(); audio.preservesPitch=true; audio.crossOrigin='anonymous';
