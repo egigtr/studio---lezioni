@@ -119,7 +119,7 @@ input[type=file]::file-selector-button{background:#3a3a3c;color:var(--ink);borde
 <!-- TEACHER -->
 <div id="tview" hidden>
 <header>
-  <h1>Studio lezioni chitarra</h1><span class="ver" title="Versione dell'app">v. 18.12 · 9</span>
+  <h1>Studio lezioni chitarra</h1><span class="ver" title="Versione dell'app">v. 18.12 · 10</span>
   <div id="status"><span class="dot" id="dot"></span><span id="stxt">Non collegato</span></div>
   <span class="sp"></span>
   <button id="stopAll" title="Ferma trascrizione, base, metronomo e riascolto (barra spaziatrice)">■ Ferma tutto <span class="kbd">Spazio</span></button><button id="stopPd" class="pd" title="Collega «Ferma tutto» a un footswitch MIDI">Pedale</button>
@@ -582,7 +582,12 @@ async function teacher(){
     const g=tx.spb/4, L=4*+$('meterSel').value, ev=[];
     // accordi agganciati all'ottavo più vicino
     const chs=[];for(const c of tx.chords){const q=Math.max(0,Math.round((c.t-tx.origin)/g/2)*2);if(chs.at(-1)?.q===q)chs.pop();if(chs.at(-1)?.key===c.key)continue;chs.push({...c,q})}
-    const u=+($('txGrid')?.value||1), qz=x=>Math.round(x/g/u)*u; // aggancio alla suddivisione scelta
+    // aggancio alla suddivisione scelta, ma battito per battito: se in un battito ci sono più di due attacchi
+    // (sedicesimi in un esercizio in ottavi) quel battito si scrive in sedicesimi, così nessuna nota si perde
+    const U=+($('txGrid')?.value||1), dens={};
+    for(const n of all){const b=Math.floor(Math.max(0,Math.round((n.t0-tx.origin)/g))/4);dens[b]=(dens[b]||0)+1}
+    const qz=x=>{const s=Math.max(0,Math.round(x/g)),u=(dens[Math.floor(s/4)]||0)>2?1:U;return Math.round(x/g/u)*u};
+    const u=1;
     for(const n of all){let q0=qz(n.t0-tx.origin),q1=qz(n.t1-tx.origin);if(q0<0)q0=0;if(q1<=q0)q1=q0+u;
       const pr=ev.at(-1);if(pr){if(q0<pr.q1){pr.q1=q0;if(pr.q1<=pr.q0){ev.pop()}}}
       if(ev.at(-1)&&q0<ev.at(-1).q1)q0=ev.at(-1).q1; if(q1<=q0)q1=q0+1;
@@ -618,15 +623,23 @@ async function teacher(){
     box.scrollTop=box.scrollHeight;
   }
   // disegna pentagramma e tablatura di alcune battute dentro box (usato a schermo e per il PDF)
+  // battute a capo secondo quante note hanno: una battuta piena di sedicesimi prende più spazio
+  function barLines(bars,W,perW){
+    const need=b=>Math.max(perW,70+(Array.isArray(b)?b.length:0)*26), out=[];let cur=[],used=0;
+    bars.forEach((b,i)=>{const w=need(b)+(cur.length?0:50);if(cur.length&&used+w>W){out.push(cur);cur=[];used=0}
+      cur.push({i,w:need(b)+(cur.length?0:50)});used+=cur.at(-1).w});
+    if(cur.length)out.push(cur);return out}
   function drawBars(box,bars,first,{W,perW}){
     const VF=window.Vex.Flow;
-    const per=Math.max(1,Math.floor(W/perW)), mw=W/per, lines=Math.ceil(bars.length/per);
+    const LS=barLines(bars,W,perW), lines=LS.length, pos=[];
+    LS.forEach((ln,li)=>{const tot=ln.reduce((a,b)=>a+b.w,0), last=li===lines-1&&tot<W*0.6;
+      const k=last?Math.min(W/tot,1.3):W/tot; // l'ultima riga corta non si allarga a tutta pagina
+      let x=10;ln.forEach((b,j)=>{const w=b.w*k;pos[b.i]={x,w,line:li,head:j===0};x+=w})});
     const onlyCh=$('txMode').value==='chords', LH=onlyCh?120:240;
     const r=new VF.Renderer(box,VF.Renderer.Backends.SVG); r.resize(W+20,lines*LH+30); const c=r.getContext();
     let prevLast=null, prevLine=-1;
     bars.forEach((segs,i)=>{
-      const line=Math.floor(i/per);
-      const x=10+(i%per)*mw, y=20+Math.floor(i/per)*LH, head=i%per===0;
+      const {x,w:mw,line,head}=pos[i], y=20+line*LH;
       const st=new VF.Stave(x,y,mw), tb=new VF.TabStave(x,y+95,mw);
       if(head){st.addClef('treble','default','8vb');tb.addClef('tab');if(first+i===0)st.addTimeSignature(`${$('meterSel').value}/4`)}
       st.setMeasure(first+i+1); st.setContext(c).draw();
@@ -670,7 +683,7 @@ async function teacher(){
         prevLast=notes.at(-1); prevLine=line;
       }catch(e){console.warn('battuta',i,e)}
     });
-    return {LH,per,H:lines*LH+30};
+    return {LH,H:lines*LH+30};
   }
   // ----- PDF (A4): titolo, pentagramma, tablatura e accordi -----
   const loadJs=src=>new Promise((ok,ko)=>{if(document.querySelector(`script[src="${src}"]`))return ok();const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=()=>ko(new Error('Impossibile caricare '+src));document.head.append(e)});
@@ -689,7 +702,7 @@ async function teacher(){
         if(page>0)doc.addPage();
         if(page===0){doc.setFont('helvetica','bold');doc.setFontSize(17);doc.text(name,10,15);
           doc.setFont('helvetica','normal');doc.setFontSize(10);doc.setTextColor(90);doc.text(`Tempo: ${Math.round(60/(tx.spb||0.6667))} BPM   ·   ${$('meterSel').value}/4`,10,22);doc.setTextColor(0)}
-        const y0=page===0?top1:top, nLines=Math.max(1,Math.floor((bottom-y0)/(LH*s))), take=nLines*per;
+        const y0=page===0?top1:top, nLines=Math.max(1,Math.floor((bottom-y0)/(LH*s))), take=barLines(bars.slice(i),W,perW).slice(0,nLines).reduce((a,l)=>a+l.length,0);
         const div=document.createElement('div'); div.style.cssText=`position:fixed;left:-10000px;top:0;width:${W+20}px;background:#fff`; document.body.append(div);
         const res=drawBars(div,bars.slice(i,i+take),i,{W,perW});
         const svg=div.querySelector('svg');
