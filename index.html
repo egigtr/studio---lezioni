@@ -68,6 +68,14 @@ section{padding:12px 14px 14px;border-bottom:1px solid #18181a}
 .txp{background:var(--panel);border-radius:6px;padding:12px 14px}
 #score{background:#fff;color:#111;border-radius:0 0 3px 3px;margin-top:0;min-height:120px;max-height:560px;overflow:auto}
 #score svg{display:block}
+#takes{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:5px;background:#1a1a1c;max-height:260px;overflow:auto}
+#takes:empty{display:none}
+#takes li{display:flex;gap:6px;align-items:center;padding:5px 6px;flex-wrap:wrap}
+#takes li:nth-child(even){background:#202022}
+#takes li.cur{box-shadow:inset 3px 0 0 var(--acc);background:#26303d}
+#takes input{flex:1;min-width:140px;background:transparent;border-color:transparent}
+#takes input:hover,#takes input:focus{border-color:var(--line);background:#111}
+#takes .meta{font-family:var(--mono);font-size:11px;color:var(--mute)}
 .scorebar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px;padding:6px;background:#2c2c2e;border-radius:3px 3px 0 0}
 .chordNow{font-family:var(--mono);font-size:22px;font-weight:600;color:#fff;background:#111;border-radius:4px;padding:2px 12px;min-width:90px;text-align:center}
 .txp .two{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
@@ -108,7 +116,7 @@ input[type=file]::file-selector-button{background:#3a3a3c;color:var(--ink);borde
 <!-- TEACHER -->
 <div id="tview" hidden>
 <header>
-  <h1>Studio lezioni chitarra</h1><span class="ver" title="Versione dell'app">v. 18.12 · 3</span>
+  <h1>Studio lezioni chitarra</h1><span class="ver" title="Versione dell'app">v. 18.12 · 4</span>
   <div id="status"><span class="dot" id="dot"></span><span id="stxt">Non collegato</span></div>
   <span class="sp"></span>
   <button id="recBtn">Registra lezione</button>
@@ -138,8 +146,11 @@ input[type=file]::file-selector-button{background:#3a3a3c;color:var(--ink);borde
       </div>
       <div class="row" style="margin-top:8px"><button id="chVideo">Mostra accordo nel video</button></div>
       <p class="hint" id="txHint">Note singole: melodie, scale, riff, assoli. Accordi: riconosce il nome (maggiore, minore, 7, maj7, m7, sus, dim, aug, power chord, rivolti con il basso) e lo scrive sopra la battuta. Il ritmo segue i BPM e il tempo del metronomo. Con suoni distorti funziona meglio un canale pulito, se il Quad Cortex lo manda via USB.</p>
-      <div class="scorebar"><button id="txPlay" class="big">▶ Ascolta</button><button id="txClear">✕ Cancella tutto</button><span class="sp" style="flex:1"></span><button id="txXml">Scarica MusicXML</button><button id="txCopy">Copia tablatura (testo)</button></div>
+      <div class="scorebar"><button id="txPlay" class="big">▶ Ascolta</button><button id="txClear" title="Pulisce lo spartito: le trascrizioni salvate restano">✕ Pulisci</button><span class="sp" style="flex:1"></span><button id="txXml">Scarica MusicXML</button><button id="txCopy">Copia tablatura (testo)</button></div>
       <div id="score"></div>
+      <h2 style="margin:14px 0 6px;color:var(--ink)">Trascrizioni salvate <span id="takeCount" style="color:var(--mute);font-weight:400"></span></h2>
+      <ul id="takes"></ul>
+      <p class="hint" id="takesHint">Ogni volta che fermi la trascrizione, viene salvata qui. Restano salvate in questo browser anche se chiudi la pagina.</p>
     </div>
   </div>
 
@@ -530,11 +541,11 @@ async function teacher(){
     const spb=60/(+$('bpm').value||90), bar=spb*+$('meterSel').value;
     // con il metronomo acceso le battute partono dal suo primo tempo, altrimenti dalla prima nota
     tx.origin=metOn?metStart+Math.ceil((ctx.currentTime-metStart-0.15)/bar)*bar:null;
-    tx.notes=[];tx.chords=[];tx.cur=null;tx.cand=null;tx.spb=spb;tx.on=true;tx.dirty=true;tx.chNow=null;
+    tx.notes=[];tx.chords=[];tx.cur=null;tx.cand=null;tx.spb=spb;tx.on=true;tx.dirty=true;tx.chNow=null;tx.takeId=null;tx.name=null;renderTakes();
     $('txBtn').textContent='Ferma trascrizione';$('txBtn').classList.add('on');
     $('txHint').textContent=metOn?'Trascrivo: le battute seguono il metronomo.':`Trascrivo a ${Math.round(60/spb)} BPM: la prima nota che suoni è il primo tempo della battuta.`;
   }
-  function txStop(){tx.on=false;if(tx.cur)txEnd(ctx.currentTime);$('txBtn').textContent='Trascrivi';$('txBtn').classList.remove('on');tx.dirty=true;txDraw(true);
+  function txStop(){tx.on=false;if(tx.cur)txEnd(ctx.currentTime);$('txBtn').textContent='Trascrivi';$('txBtn').classList.remove('on');tx.dirty=true;txSave();txDraw(true);
     $('txHint').textContent=tx.notes.length||tx.chords.length?`${tx.notes.length} note e ${tx.chords.length} accordi trascritti. Puoi scaricarle in MusicXML o copiare la tablatura.`:'Nessuna nota riconosciuta: prova ad alzare la sensibilità.'}
   function txEnd(t){const c=tx.cur;tx.cur=null;if(!c)return;c.t1=Math.max(t,c.t0+0.03);if(c.t1-c.t0>0.06){tx.notes.push(c);if(tx.origin===null)tx.origin=c.t0}tx.dirty=true}
   function txBegin(m,t){tx.cur={m,t0:t,t1:t};tx.cand=null;tx.dirty=true}
@@ -629,10 +640,10 @@ async function teacher(){
     box.scrollTop=box.scrollHeight;
   }
   setInterval(()=>tx.on&&(tx.dirty=true,txDraw()),400);
-  function txXml(){
-    const bars=txBars(); if(!bars.length)return;
+  function txXml(name){
+    const bars=txBars(); if(!bars.length)return; name=name||tx.name||'Trascrizione';
     const esc=s=>s, meter=$('meterSel').value;
-    let xml=`<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">\n<score-partwise version="3.1"><work><work-title>Trascrizione</work-title></work><part-list><score-part id="P1"><part-name>Chitarra</part-name></score-part></part-list><part id="P1">\n`;
+    let xml=`<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">\n<score-partwise version="3.1"><work><work-title>${name.replace(/[<&]/g,'')}</work-title></work><part-list><score-part id="P1"><part-name>Chitarra</part-name></score-part></part-list><part id="P1">\n`;
     bars.forEach((segs,i)=>{
       xml+=`<measure number="${i+1}">`;
       if(i===0)xml+=`<attributes><divisions>4</divisions><key><fifths>0</fifths></key><time><beats>${meter}</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line><clef-octave-change>-1</clef-octave-change></clef></attributes><sound tempo="${Math.round(60/tx.spb)}"/>`;
@@ -645,7 +656,7 @@ async function teacher(){
       xml+=`</measure>\n`});
     xml+=`</part></score-partwise>\n`;
     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([xml],{type:'application/vnd.recordare.musicxml+xml'}));
-    const d=new Date();a.download=`trascrizione-${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}-${String(d.getHours()).padStart(2,'0')}${String(d.getMinutes()).padStart(2,'0')}.musicxml`;a.click();
+    a.download=name.replace(/[^\w\sàèéìòù'-]/gi,'').trim().replace(/\s+/g,'-')+'.musicxml';a.click();
   }
   function txAscii(){
     const bars=txBars(); if(!bars.length)return '';
@@ -695,9 +706,46 @@ async function teacher(){
   }
   function pbStop(){if(!pb)return;clearTimeout(pb.timer);const t=ctx.currentTime;for(const n of pb.nodes){try{n.stop(t)}catch{}}pb=null;$('txPlay').textContent='▶ Ascolta';$('txPlay').classList.remove('on')}
   $('txPlay').onclick=txPlay;
+  // ----- trascrizioni salvate (una per ogni cosa suonata durante la lezione) -----
+  let takes=store.get('takes',[]);
+  const saveTakes=()=>store.set('takes',takes);
+  function txSave(){
+    if(!tx.notes.length&&!tx.chords.length)return;
+    const o=tx.origin??0, d=new Date();
+    const n=(takes.reduce((m,t)=>Math.max(m,t.n||0),0))+1;
+    const t={id:Date.now(),n,name:`Esercizio ${n}`,when:`${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`,
+      spb:tx.spb,meter:$('meterSel').value,mode:$('txMode').value,
+      notes:tx.notes.map(x=>({m:x.m,t0:x.t0-o,t1:x.t1-o})),chords:tx.chords.map(c=>({root:c.root,k:c.k,bass:c.bass,key:c.key,t:c.t-o}))};
+    takes.unshift(t); saveTakes(); txLoad(t,true);
+  }
+  function txLoad(t,keepView){
+    if(tx.on)return;
+    pbStop?.();
+    tx.notes=t.notes.map(x=>({...x}));tx.chords=t.chords.map(c=>({...c}));tx.origin=0;tx.spb=t.spb;tx.cur=null;tx.takeId=t.id;tx.name=t.name;
+    $('meterSel').value=t.meter; if(!keepView)$('txMode').value=t.mode;
+    tx.dirty=true; txDraw(true); renderTakes();
+    $('txHint').textContent=`${t.name}: ${t.notes.length} note e ${t.chords.length} accordi, a ${Math.round(60/t.spb)} BPM.`;
+  }
+  function renderTakes(){
+    const ul=$('takes'); ul.innerHTML=''; $('takeCount').textContent=takes.length?`(${takes.length})`:'';
+    takes.forEach(t=>{
+      const li=document.createElement('li'); if(t.id===tx.takeId)li.className='cur';
+      const nm=document.createElement('input'); nm.type='text'; nm.value=t.name; nm.setAttribute('aria-label','Nome della trascrizione');
+      nm.onchange=()=>{t.name=nm.value.trim()||t.name;nm.value=t.name;if(t.id===tx.takeId)tx.name=t.name;saveTakes()};
+      nm.onkeydown=e=>{if(e.key==='Enter')nm.blur()};
+      const meta=document.createElement('span'); meta.className='meta'; meta.textContent=`${t.when} · ${t.notes.length?t.notes.length+' note':''}${t.notes.length&&t.chords.length?', ':''}${t.chords.length?t.chords.length+' accordi':''}`;
+      const b=(txt,fn)=>{const x=document.createElement('button');x.textContent=txt;x.onclick=fn;return x};
+      li.append(nm,meta,
+        b('Apri',()=>txLoad(t)),
+        b('▶',()=>{txLoad(t);pbStop();txPlay()}),
+        b('MusicXML',()=>{txLoad(t);txXml(t.name)}),
+        b('Elimina',e=>{const x=e.currentTarget;if(x.dataset.sure){takes=takes.filter(y=>y!==t);saveTakes();if(tx.takeId===t.id){tx.takeId=null;tx.notes=[];tx.chords=[];tx.dirty=true;txDraw(true)}renderTakes()}else{x.dataset.sure=1;x.textContent='Conferma';x.style.background='#ff453a';setTimeout(()=>{if(x.isConnected){delete x.dataset.sure;x.textContent='Elimina';x.style.background=''}},3000)}}));
+      ul.append(li)});
+  }
+  renderTakes();
   $('txBtn').onclick=()=>tx.on?txStop():txStart();
-  $('txClear').onclick=()=>{tx.notes=[];tx.chords=[];tx.cur=null;tx.origin=tx.on&&metOn?tx.origin:null;tx.dirty=true;txDraw(true)};
-  $('txXml').onclick=txXml;
+  $('txClear').onclick=()=>{tx.takeId=null;tx.name=null;renderTakes();tx.notes=[];tx.chords=[];tx.cur=null;tx.origin=tx.on&&metOn?tx.origin:null;tx.dirty=true;txDraw(true)};
+  $('txXml').onclick=()=>txXml();
   $('txCopy').onclick=()=>{const s=txAscii();if(!s)return;navigator.clipboard?.writeText(s).then(()=>{$('txCopy').textContent='Copiata';setTimeout(()=>$('txCopy').textContent='Copia tablatura (testo)',1500)})};
   $('txIn').onchange=e=>{store.set('txIn',e.target.value);txConnect()};
   for(const k of ['txMode','chNames']){const v=store.get(k,null);if(v!==null)$(k).value=v;$(k).onchange=e=>{store.set(k,e.target.value);$('chordNow').textContent=chName(tx.chNow);tx.dirty=true;txDraw(true)}}
