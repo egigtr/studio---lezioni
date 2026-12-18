@@ -25,6 +25,7 @@ input[type=range]{width:100%;accent-color:#c7c7cc;height:18px}
 label{display:block;color:var(--mute);font-size:11px;margin:9px 0 3px}
 header{display:flex;align-items:center;gap:12px;padding:0 14px;height:42px;background:linear-gradient(#2e2e30,#262628);border-bottom:1px solid #000;flex-wrap:wrap}
 header .sp{flex:1}
+.ver{font-family:var(--mono);font-size:11px;color:var(--mute)}
 #status{display:flex;align-items:center;gap:7px;color:var(--mute);font-size:12px}
 .dot{width:8px;height:8px;border-radius:50%;background:#48484a}
 .dot.live{background:var(--ok)}
@@ -106,7 +107,7 @@ input[type=file]::file-selector-button{background:#3a3a3c;color:var(--ink);borde
 <!-- TEACHER -->
 <div id="tview" hidden>
 <header>
-  <h1>Studio lezioni chitarra</h1>
+  <h1>Studio lezioni chitarra</h1><span class="ver" title="Versione dell'app">v. 18.12 · 2</span>
   <div id="status"><span class="dot" id="dot"></span><span id="stxt">Non collegato</span></div>
   <span class="sp"></span>
   <button id="recBtn">Registra lezione</button>
@@ -127,7 +128,7 @@ input[type=file]::file-selector-button{background:#3a3a3c;color:var(--ink);borde
       </div>
     </div>
     <div class="txp">
-      <div class="row"><h2 style="margin:0 6px 0 0;color:var(--ink)">Trascrizione</h2><button id="txBtn" class="big">Trascrivi</button><button id="txClear">Cancella</button><button id="txXml">Scarica MusicXML</button><button id="txCopy">Copia tablatura (testo)</button><span class="sp" style="flex:1"></span><span class="chordNow" id="chordNow" title="Accordo che stai suonando">—</span></div>
+      <div class="row"><h2 style="margin:0 6px 0 0;color:var(--ink)">Trascrizione</h2><button id="txBtn" class="big">Trascrivi</button><button id="txClear">Cancella</button><button id="txXml">Scarica MusicXML</button><button id="txCopy">Copia tablatura (testo)</button><button id="txPlay">▶ Ascolta</button><span class="sp" style="flex:1"></span><span class="chordNow" id="chordNow" title="Accordo che stai suonando">—</span></div>
       <div class="two">
         <div><label for="txIn">Segnale da analizzare</label><select id="txIn"><option value="mix">Come la chitarra</option><option value="0">Canale 1</option><option value="1">Canale 2</option><option value="2">Canale 3</option><option value="3">Canale 4</option><option value="4">Canale 5</option><option value="5">Canale 6</option><option value="6">Canale 7</option><option value="7">Canale 8</option></select></div>
         <div><label for="txMode">Cosa trascrivere</label><select id="txMode"><option value="notes">Note singole</option><option value="chords">Accordi (nomi)</option><option value="both">Note e accordi</option></select></div>
@@ -654,6 +655,44 @@ async function teacher(){
       rows.push((CL.trim()?CL.trimEnd()+'\n':'')+L.join('\n'))}
     return rows.join('\n\n');
   }
+  // ----- riascolto della trascrizione (suono di chitarra pizzicata sintetizzato) -----
+  const pbOut=ctx.createGain(); pbOut.gain.value=0.5; pbOut.connect(monitor); pbOut.connect(mixBus);
+  let pb=null;
+  function pluck(m,t,dur,vel=1){
+    const f=440*2**((m-69)/12), o1=ctx.createOscillator(), o2=ctx.createOscillator(), lp=ctx.createBiquadFilter(), g=ctx.createGain();
+    o1.type='sawtooth'; o2.type='triangle'; o1.frequency.value=f; o2.frequency.value=f*2.003;
+    lp.type='lowpass'; lp.Q.value=1; lp.frequency.setValueAtTime(Math.min(9000,f*14),t); lp.frequency.exponentialRampToValueAtTime(Math.max(300,f*2),t+Math.min(dur,0.6));
+    const end=t+dur+0.25;
+    g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(0.22*vel,t+0.004); g.gain.exponentialRampToValueAtTime(0.06*vel,t+Math.min(dur,0.5)+0.01);
+    g.gain.setValueAtTime(0.06*vel,t+dur); g.gain.exponentialRampToValueAtTime(0.0005,end);
+    const g2=ctx.createGain(); g2.gain.value=0.3; o2.connect(g2); g2.connect(lp);
+    o1.connect(lp); lp.connect(g); g.connect(pbOut);
+    o1.start(t);o2.start(t);o1.stop(end);o2.stop(end); pb.nodes.push(o1,o2);
+  }
+  function txPlay(){
+    if(pb){pbStop();return}
+    const bars=txBars(); if(!bars.length)return;
+    resume();
+    const spb=tx.spb||60/(+$('bpm').value||90), g16=spb/4, L=4*+$('meterSel').value, t0=ctx.currentTime+0.15;
+    pb={nodes:[]};
+    // note singole (le legature uniscono le due parti della nota)
+    bars.forEach((segs,b)=>{let q=0;segs.forEach((sg,i)=>{
+      if(!sg.rest&&!sg.tieIn){let len=sg.len;if(sg.tieOut&&bars[b+1]?.[0]?.tieIn)len+=bars[b+1][0].len;pluck(sg.e.m,t0+(b*L+q)*g16,len*g16*0.95)}
+      q+=sg.len})});
+    // accordi: una pennata verso il basso, fino all'accordo successivo
+    const chs=bars.flatMap((segs,b)=>(segs.ch||[]).map(c=>({...c,abs:b*L+c.q})));
+    chs.forEach((c,i)=>{
+      const next=chs[i+1]?.abs??bars.length*L, dur=(next-c.abs)*g16, iv=KINDS[c.k][0];
+      const bass=40+((c.bass-4+12)%12); // basso tra Mi2 e Re#3
+      const tones=[bass,...iv.map(x=>48+((c.root+x-0+12)%12)),...iv.slice(0,2).map(x=>60+((c.root+x)%12))].sort((a,b)=>a-b);
+      tones.forEach((m,j)=>pluck(m,t0+c.abs*g16+j*0.018,dur*0.95,0.6));
+    });
+    const total=bars.length*L*g16;
+    pb.timer=setTimeout(pbStop,(total+0.6)*1000);
+    $('txPlay').textContent='■ Ferma ascolto';$('txPlay').classList.add('on');
+  }
+  function pbStop(){if(!pb)return;clearTimeout(pb.timer);const t=ctx.currentTime;for(const n of pb.nodes){try{n.stop(t)}catch{}}pb=null;$('txPlay').textContent='▶ Ascolta';$('txPlay').classList.remove('on')}
+  $('txPlay').onclick=txPlay;
   $('txBtn').onclick=()=>tx.on?txStop():txStart();
   $('txClear').onclick=()=>{tx.notes=[];tx.chords=[];tx.cur=null;tx.origin=tx.on&&metOn?tx.origin:null;tx.dirty=true;txDraw(true)};
   $('txXml').onclick=txXml;
