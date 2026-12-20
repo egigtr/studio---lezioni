@@ -44,6 +44,18 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 330px;min-height:calc(100%
 #layouts button{background:transparent;box-shadow:none;border-radius:4px;font-size:12px}
 #layouts button.on{background:#636366;color:#fff}
 .student{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:12px;align-items:start}
+.mixer{background:var(--panel);border-radius:6px;padding:10px 14px 12px}
+.mxhead{display:flex;gap:12px;align-items:baseline}.mxhead h2{margin:0;color:var(--ink)}.mxhead span{color:var(--mute);font-size:11.5px}
+.strips{display:flex;gap:10px;margin-top:8px;flex-wrap:wrap}
+.strip{width:92px;background:var(--panel2);border-radius:5px;padding:8px 6px 6px;display:flex;flex-direction:column;align-items:center;gap:6px}
+.strip .nm{font-size:12px;font-weight:600;color:var(--ink)}
+.strip .fz{display:flex;gap:8px;height:130px;align-items:stretch}
+.strip .vm{width:8px;background:#111;position:relative;overflow:hidden;border-radius:1px}
+.strip .vm i{position:absolute;inset:0;background:linear-gradient(0deg,var(--ok) 0 80%,var(--warn) 80% 95%,var(--rec) 95%);clip-path:inset(100% 0 0 0)}
+.strip input[type=range]{writing-mode:vertical-lr;direction:rtl;width:22px;height:130px;margin:0;padding:0}
+.strip .dbv{font:11px ui-monospace,Menlo,monospace;color:#d1d1d6}
+.strip button{width:100%;min-height:24px;padding:2px 4px;font-size:11.5px}
+.strip button.on{background:var(--rec);color:#fff}
 .student video{width:100%;aspect-ratio:16/9;background:#000;border-radius:4px;object-fit:cover}
 aside{border-left:1px solid #000;background:var(--panel);overflow-y:auto;max-height:100vh;position:sticky;top:0;align-self:start}
 section{padding:12px 14px 14px;border-bottom:1px solid #18181a}
@@ -129,7 +141,7 @@ input[type=file]::file-selector-button{background:#3a3a3c;color:var(--ink);borde
 <!-- TEACHER -->
 <div id="tview" hidden>
 <header>
-  <h1>Studio lezioni chitarra</h1><span class="ver" title="Versione dell'app">v. 20.12 · 1</span>
+  <h1>Studio lezioni chitarra</h1><span class="ver" title="Versione dell'app">v. 20.12 · 2</span>
   <div id="status"><span class="dot" id="dot"></span><span id="stxt">Non collegato</span></div>
   <span class="sp"></span>
   <button id="stopAll" title="Ferma trascrizione, base, metronomo e riascolto (barra spaziatrice)">■ Ferma tutto <span class="kbd">Spazio</span></button><button id="stopPd" class="pd" title="Collega «Ferma tutto» a un footswitch MIDI">Pedale</button>
@@ -150,6 +162,8 @@ input[type=file]::file-selector-button{background:#3a3a3c;color:var(--ink);borde
         <select id="sink"><option value="">Predefinita di sistema</option></select>
       </div>
     </div>
+    <div class="mixer"><div class="mxhead"><h2>Mixer</h2><span>Il bilanciamento che sente l'allievo e che finisce nella registrazione. La chitarra nelle tue cuffie arriva dal Quad Cortex: regolala dalla manopola delle cuffie.</span></div>
+      <div class="strips" id="strips"></div></div>
     <div class="txp">
       <div class="row"><h2 style="margin:0 6px 0 0;color:var(--ink)">Trascrizione</h2><button id="txBtn" class="big">Trascrivi</button><span class="sp" style="flex:1"></span><span class="chordNow" id="chordNow" title="Accordo che stai suonando">—</span></div>
       <div class="two">
@@ -256,7 +270,7 @@ input[type=file]::file-selector-button{background:#3a3a3c;color:var(--ink);borde
       <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Posizione nella base">
       <div class="two">
         <div><label for="speed">Velocità <span id="speedV">100%</span></label><input type="range" id="speed" min="0.5" max="1.25" step="0.05" value="1"></div>
-        <div><label for="trkVol">Volume base</label><input type="range" id="trkVol" min="0" max="1.5" step="0.01" value="0.8"></div>
+        <div><label for="trkVol">Volume base</label><input type="range" id="trkVol" min="0" max="2" step="0.01" value="0.8"></div>
       </div>
       <div class="row" style="margin-top:8px"><button id="setA">Punto A</button><button id="setB">Punto B</button><button id="loop">Loop A-B</button></div>
       <p class="hint" id="abInfo">Loop non impostato</p>
@@ -270,7 +284,7 @@ input[type=file]::file-selector-button{background:#3a3a3c;color:var(--ink);borde
         <div><label for="bpm">BPM</label><input type="number" id="bpm" min="30" max="260" value="90"></div>
         <div><label for="meterSel">Tempo</label><select id="meterSel"><option>2</option><option>3</option><option selected>4</option><option>6</option></select></div>
       </div>
-      <label for="metVol">Volume</label><input type="range" id="metVol" min="0" max="1" step="0.01" value="0.6">
+      <label for="metVol">Volume</label><input type="range" id="metVol" min="0" max="2" step="0.01" value="0.6">
       <div class="row" style="margin-top:8px"><button id="metBtn" class="big">Avvia metronomo</button><button id="tap">Tap</button></div>
       <div class="beat" id="beats"></div>
     </section>
@@ -1243,6 +1257,34 @@ async function teacher(){
   // ---------- ALLIEVO ----------
   const remote=$('remote');
   $('remVol').oninput=e=>remote.volume=+e.target.value;
+  // ---------- MIXER: cursori in dB collegati ai volumi dei pannelli a destra ----------
+  {const trkAn=ctx.createAnalyser();trkAn.fftSize=1024;trkGain.connect(trkAn);
+   const metAn=ctx.createAnalyser();metAn.fftSize=1024;metGain.connect(metAn);
+   const CH=[{n:'Chitarra',sl:'gtrVol',node:gtrGain,an:gtrAn},{n:'Voce',sl:'vVol',an:vAn,voice:true},{n:'Base',sl:'trkVol',node:trkGain,an:trkAn},{n:'Metronomo',sl:'metVol',node:metGain,an:metAn}];
+   const MIN=-40, toDb=g=>g<=0.0101?MIN:Math.max(MIN,20*Math.log10(g)), toG=d=>d<=MIN?0:10**(d/20);
+   const fb=new Float32Array(1024);
+   for(const c of CH){
+     const sl=$(c.sl), max=6, el=document.createElement('div');el.className='strip';
+     el.innerHTML=`<span class="nm">${c.n}</span><div class="fz"><div class="vm"><i></i></div><input type="range" min="${MIN}" max="${max.toFixed(1)}" step="0.5" aria-label="Volume ${c.n}"></div><span class="dbv"></span><button>Muto</button>`;
+     $('strips').append(el);
+     const f=el.querySelector('input'), dbv=el.querySelector('.dbv'), mb=el.querySelector('button'), bar=el.querySelector('.vm i');
+     const show=()=>{const d=+f.value;dbv.textContent=d<=MIN?'−∞ dB':(d>0?'+':'')+d.toFixed(1).replace('-','−')+' dB'};
+     const fromSl=()=>{f.value=toDb(+sl.value);show()};
+     c.muted=false;
+     const applyMute=()=>{if(c.voice){if(vMuted!==c.muted)toggleMute()}else if(c.muted)c.node.gain.value=0;else c.node.gain.value=+sl.value;
+       if(c.sl==='trkVol')trkMon.gain.value=+$('trkMon').value/Math.max(.01,+sl.value)};
+     f.oninput=()=>{sl.value=Math.min(+sl.max,toG(+f.value));sl.dispatchEvent(new Event('input'));show()};
+     f.ondblclick=()=>{f.value=0;f.oninput()}; // doppio clic: 0 dB
+     sl.addEventListener('input',()=>{fromSl();if(c.muted&&!c.voice)c.node.gain.value=0});
+     mb.onclick=()=>{c.muted=!c.muted;mb.classList.toggle('on',c.muted);applyMute()};
+     if(c.voice)$('vMute').addEventListener('click',()=>{c.muted=vMuted;mb.classList.toggle('on',vMuted)});
+     fromSl();
+     let shown=-99;(function tick(){c.an.getFloatTimeDomainData(fb);let p=0;for(const v of fb)p=Math.max(p,Math.abs(v));
+       const db=p>0?20*Math.log10(p):-99;shown=db>shown?db:Math.max(db,shown-1.2);
+       bar.style.clipPath='inset('+(100-Math.max(0,Math.min(100,(shown+60)/60*100)))+'% 0 0 0)';requestAnimationFrame(tick)})();
+   }
+   document.addEventListener('keydown',e=>{if((e.key==='m'||e.key==='M')&&!e.target.matches('input[type=text],input[type=number],textarea')){const c=CH[1];setTimeout(()=>{c.muted=vMuted;$('strips').children[1].querySelector('button').classList.toggle('on',vMuted)})}});
+  }
   $('sink').onchange=e=>{store.set('sink',e.target.value);remote.setSinkId?.(e.target.value).catch(()=>{});ctx.setSinkId?.(e.target.value).catch(()=>{})};
   if($('sink').value){remote.setSinkId?.($('sink').value).catch(()=>{});ctx.setSinkId?.($('sink').value).catch(()=>{})}
 
