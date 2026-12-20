@@ -65,6 +65,9 @@ section{padding:12px 14px 14px;border-bottom:1px solid #18181a}
 #tracks li{padding:4px 8px;cursor:pointer;display:flex;justify-content:space-between;gap:8px}
 #tracks li:nth-child(even){background:#202022}
 #tracks li.cur{background:var(--acc);color:#fff}
+#tracks li{align-items:center}#tracks li span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trkDel{padding:0 7px;min-height:0;line-height:20px;font-size:12px;background:transparent;border:1px solid rgba(255,255,255,.25);color:inherit}
+.trkDel:hover{background:#ff453a;border-color:#ff453a;color:#fff}
 .shots{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;margin-top:8px}
 .shot{display:flex;gap:4px}.shot button:first-child{flex:1;text-align:left}.shot button.empty{color:var(--mute)}.shot button.cur{box-shadow:inset 0 0 0 1px var(--acc);color:#fff}.shot .pd{padding:0 8px;font-size:11px;color:var(--mute)}.shot .pd.on{color:#fff}
 #out{cursor:grab;touch-action:none}#out:active{cursor:grabbing}
@@ -126,7 +129,7 @@ input[type=file]::file-selector-button{background:#3a3a3c;color:var(--ink);borde
 <!-- TEACHER -->
 <div id="tview" hidden>
 <header>
-  <h1>Studio lezioni chitarra</h1><span class="ver" title="Versione dell'app">v. 18.12 · 16</span>
+  <h1>Studio lezioni chitarra</h1><span class="ver" title="Versione dell'app">v. 20.12 · 1</span>
   <div id="status"><span class="dot" id="dot"></span><span id="stxt">Non collegato</span></div>
   <span class="sp"></span>
   <button id="stopAll" title="Ferma trascrizione, base, metronomo e riascolto (barra spaziatrice)">■ Ferma tutto <span class="kbd">Spazio</span></button><button id="stopPd" class="pd" title="Collega «Ferma tutto» a un footswitch MIDI">Pedale</button>
@@ -426,14 +429,23 @@ async function teacher(){
   const fmt=s=>isFinite(s)?`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`:'0:00';
   function renderTracks(){
     const ul=$('tracks'); ul.innerHTML='';
-    tracks.forEach((t,i)=>{const li=document.createElement('li');li.className=i===cur?'cur':'';const n=document.createElement('span');n.textContent=t.name;li.append(n);li.onclick=()=>loadTrack(i,true);ul.append(li)});
+    tracks.forEach((t,i)=>{const li=document.createElement('li');li.className=i===cur?'cur':'';const n=document.createElement('span');n.textContent=t.name;
+      const x=document.createElement('button');x.className='trkDel';x.textContent='✕';x.title='Elimina questa base dalla lista';x.onclick=e=>{e.stopPropagation();removeTrack(i)};
+      li.append(n,x);li.onclick=()=>loadTrack(i,true);ul.append(li)});
+  }
+  // toglie una base dalla lista (il file sul Mac resta dov'è)
+  function removeTrack(i){
+    URL.revokeObjectURL(tracks[i].url); tracks.splice(i,1);
+    if(i===cur){audio.pause();audio.removeAttribute('src');audio.load();cur=-1;A=B=null;looping=false;$('loop').classList.remove('on');$('abInfo').textContent='Loop non impostato';$('tTime').textContent='0:00 / 0:00';$('seek').value=0}
+    else if(i<cur)cur--;
+    renderTracks();
   }
   function loadTrack(i,play){
     cur=i; A=B=null; looping=false; $('loop').classList.remove('on'); $('abInfo').textContent='Loop non impostato';
     audio.src=tracks[i].url; audio.playbackRate=+$('speed').value; renderTracks();
     if(play){resume();audio.play().catch(()=>{})}
   }
-  $('trackFile').onchange=e=>{for(const f of e.target.files)tracks.push({name:f.name.replace(/\.[^.]+$/,''),url:URL.createObjectURL(f)});if(cur<0&&tracks.length)loadTrack(0,false);renderTracks()};
+  $('trackFile').onchange=e=>{for(const f of e.target.files)tracks.push({name:f.name.replace(/\.[^.]+$/,''),url:URL.createObjectURL(f)});if(cur<0&&tracks.length)loadTrack(0,false);renderTracks();e.target.value=''};
   $('play').onclick=()=>{if(cur<0)return;resume();audio.paused?audio.play():audio.pause()};
   $('stop').onclick=()=>{audio.pause();audio.currentTime=A??0};
   audio.onplay=audio.onpause=()=>{$('play').textContent=audio.paused?'▶ Play':'❚❚ Pausa';$('play').classList.toggle('on',!audio.paused)};
