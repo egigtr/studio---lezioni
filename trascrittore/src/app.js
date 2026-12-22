@@ -34,13 +34,19 @@ const spb = () => { const b = P.beats, i = Math.min(b.length - 2, Math.max(0, Ma
 const mostraBpm = () => $('bpm').value = (60 / spb()).toFixed(1);
 function rifai() { mostraBpm(); if (P.grezze?.length) riQuantizza(); disegnaOnda(); salva(); }
 function griglia(bpm) { const q = Math.round(M.aBattiti(P.beats, P.pos)), o = P.beats[Math.max(0, Math.min(P.beats.length - 1, q))]; P.beats = completa(M.grigliaFissa(bpm, o, P.dur)); P.giu = 0; const i = P.beats.findIndex(t => Math.abs(t - o) < 1e-6); P.giu = i % P.metro; rifai(); }
-$('bpm').onchange = e => { const v = +e.target.value; if (v >= 30 && v <= 260) griglia(v); };
-$('mezzo').onclick = () => { P.beats = completa(P.beats.filter((_, i) => i % 2 === P.giu % 2)); P.giu = 0; rifai(); };
-$('doppio').onclick = () => { P.beats = P.beats.flatMap((t, i) => i + 1 < P.beats.length ? [t, (t + P.beats[i + 1]) / 2] : [t]); P.giu = P.giu * 2 % P.metro; rifai(); };
+$('bpm').onchange = e => { const v = +e.target.value; P.scelto = true; if (v >= 30 && v <= 260) griglia(v); };
+$('mezzo').onclick = () => { P.scelto = true; P.beats = completa(P.beats.filter((_, i) => i % 2 === P.giu % 2)); P.giu = 0; rifai(); };
+$('doppio').onclick = () => { P.scelto = true; P.beats = P.beats.flatMap((t, i) => i + 1 < P.beats.length ? [t, (t + P.beats[i + 1]) / 2] : [t]); P.giu = P.giu * 2 % P.metro; rifai(); };
 $('uno').onclick = () => { P.giu = Math.max(0, Math.round(M.aBattiti(P.beats, P.pos))) % P.metro; spartito(); disegnaOnda(); salva(); };
 $('metro').onchange = e => { P.metro = +e.target.value; P.giu %= P.metro; spartito(); disegnaOnda(); salva(); };
-let colpi = []; function batti() { if (!P) return; const t = suona ? posizione() : null; if (t == null) return dico('Fai partire il brano, poi premi T a ogni battito.'); if (colpi.length && (t - colpi.at(-1) > 2.5 || t < colpi.at(-1))) colpi = []; colpi.push(t);
-  dico(`Battiti: ${colpi.length}. Bastano 8, il primo colpo è l'uno.`); if (colpi.length === 8) { const v = 60 * 7 / (colpi[7] - colpi[0]), uno = colpi[0]; colpi = []; trovaTempo(v); P.giu = Math.max(0, Math.round(M.aBattiti(P.beats, uno))) % P.metro; rifai(); spartito(); dico(`Tempo agganciato: ${$('bpm').value} BPM.`); } }
+let colpi = []; function batti() { if (!P) return; if (!suona) return dico('Fai partire il brano, poi premi T a ogni battito, cominciando dall\'uno.'); const t = posizione() - (ctx.outputLatency || 0) * suona.rate; if (colpi.length && (t < colpi.at(-1) || t - colpi.at(-1) > 5)) colpi = []; colpi.push(t);
+  dico(`Battiti: ${colpi.length}. Se il tempo è costante ne bastano 8, se è libero continua fino in fondo. Poi premi «Ferma».`); }
+// pochi colpi: tempo costante da agganciare; molti colpi: la griglia segue la mano, battito per battito
+function usaColpi() { const c = colpi; colpi = []; if (c.length < 5) return; const [a, b] = P.sel || [0, P.dur], d = c.slice(1).map((t, i) => t - c[i]).sort((x, y) => x - y), med = d[d.length >> 1]; memoria();
+  if (c.length <= 12 && c.at(-1) - c[0] < (b - a) * .5) { trovaTempo(60 / med); P.giu = Math.max(0, Math.round(M.aBattiti(P.beats, c[0]))) % P.metro; }
+  else { const env = M.forzaAudio(mono(P.tracce.orig), CSR), mx = Math.max(...env), R = Math.min(9, Math.round(med * 15)), g = c.map(t => { let k = 0, bv = mx * .12; const z = Math.round(t * 100); for (let i = -R; i <= R; i++) { const v = (env[z + i] || 0) * (1 - Math.abs(i) / (R * 2)); if (v > bv) { bv = v; k = i; } } return k ? (z + k) / 100 : t; }); // aggancio all'attacco più vicino
+    for (let i = 1; i < g.length; i++) if (g[i] - g[i - 1] < med * .4) g[i] = Math.max(c[i], g[i - 1] + med * .4); P.beats = completa(g); P.giu = Math.max(0, P.beats.findIndex(t => Math.abs(t - g[0]) < 1e-6)) % P.metro; }
+  P.scelto = true; rifai(); spartito(); dico(`Tempo agganciato a ${c.length} battiti tuoi${P.grezze?.length ? ': ho riscritto le figure' : '. Ora premi «Trascrivi»'}.`); }
 $('batti').onclick = batti;
 
 // ---------- forma d'onda ----------
@@ -86,7 +92,7 @@ async function parti(da = P.pos) {
   await prepara(); const c = audio(); await c.resume(); if (da >= P.dur - .02) da = 0; const lp = P.loop && P.sel; if (lp && (da < P.sel[0] || da >= P.sel[1] - .01)) da = P.sel[0];
   const t0 = c.currentTime + .12; stretch.schedule({ output: t0, active: true, input: da, rate: P.vel, semitones: semi(), loopStart: lp ? P.sel[0] : 0, loopEnd: lp ? P.sel[1] : 0 });
   if (suona) clearInterval(suona.tm); suona = { t0, p0: da, rate: P.vel, a: lp ? P.sel[0] : 0, b: lp ? P.sel[1] : 0, fatto: 0, tm: setInterval(programma, 30) }; P.pos = da; $('play').textContent = '■ Ferma'; $('play').classList.add('on'); }
-function ferma() { if (!suona) return; P.pos = posizione(); clearInterval(suona.tm); suona = null; stretch.schedule({ output: ctx.currentTime, active: false }); $('play').textContent = '▶ Ascolta'; $('play').classList.remove('on'); disegnaOnda(); evidenzia(); }
+function ferma() { if (!suona) return; P.pos = posizione(); clearInterval(suona.tm); suona = null; stretch.schedule({ output: ctx.currentTime, active: false }); $('play').textContent = '▶ Ascolta'; $('play').classList.remove('on'); disegnaOnda(); evidenzia(); if (colpi.length) usaColpi(); }
 const riparti = () => suona && parti(posizione()); function vai(t) { P.pos = t; if (suona) parti(t); disegnaOnda(); evidenzia(); }
 const dalVivo = (id, f) => $(id).addEventListener('input', f);
 $('play').onclick = () => suona ? ferma() : parti().catch(e => guaio('Non riesco a far partire il suono.', e)); $('loop').onclick = () => { P.loop = !P.loop; $('loop').classList.toggle('on', P.loop); if (P.loop && !P.sel) dico('Trascina sulla forma d\'onda per scegliere il tratto da ripetere.'); riparti(); };
@@ -123,10 +129,12 @@ async function trascriviOra() {
     let pk = 1e-4; for (const v of x) if (Math.abs(v) > pk) pk = Math.abs(v); for (let i = 0; i < x.length; i++) x[i] *= .8 / pk; const y = await a22k(x);
     const r = await M.inferisci(tf, mod, y, async p => { dico('Ascolto le note…', p * .95); await pausa(); }); const min = Math.min(...M.ACC[P.acc]) + P.capo - P.ton;
     const n = M.trascrivi(r, y, PESI, { soglia: .02, min: Math.max(30, min), max: 88 }).map(z => ({ m: z.m, t0: z.t0 + i0 / CSR, t1: z.t1 + i0 / CSR, conf: z.conf })).filter(z => z.t0 >= a - .04 && z.t0 < b);
-    memoria(); P.grezze = [...(P.sel ? (P.grezze || []).filter(z => z.t0 < a - .04 || z.t0 >= b) : []), ...n].sort((p, q) => p.t0 - q.t0); P.tratto = P.sel; riQuantizza([a, b]); const inc = P.note.filter(z => z.conf < .75).length;
+    memoria(); P.grezze = [...(P.sel ? (P.grezze || []).filter(z => z.t0 < a - .04 || z.t0 >= b) : []), ...n].sort((p, q) => p.t0 - q.t0); P.tratto = P.sel; dimezza(); riQuantizza([a, b]); const inc = P.note.filter(z => z.conf < .75).length;
     dico(P.note.length ? `${P.note.length} note trascritte. ${inc ? inc + ' sono in arancione: sono le meno sicure, controllale per prime.' : ''}` : 'Non ho trovato note: prova ad alzare la sensibilità.');
   } catch (e) { guaio('La trascrizione non è riuscita.', e); } finally { occupato = false; $('bTras').disabled = false; } }
 $('bTras').onclick = trascriviOra;
+// meno di un attacco per battito circa: il tempo stimato è il doppio di quello vero
+function dimezza() { if (P.scelto || P.fisso || P.live || P.sel || 60 / spb() < 100) return; const g = []; for (const n of P.grezze) if (n.conf > .4 && !(n.t0 - g.at(-1) < .06)) g.push(n.t0); if (g.length < 8) return; const q = g.map(t => M.aBattiti(P.beats, t)); if (g.length / (q.at(-1) - q[0]) > 1.35) return; const f = [0, 0]; for (const x of q) if (Math.abs(x - Math.round(x)) < .2) f[Math.round(x) & 1]++; const u = f[1] > f[0] ? 1 : 0; P.beats = completa(P.beats.filter((_, i) => i % 2 === u)); P.giu = Math.max(0, Math.round(M.aBattiti(P.beats, g[0]))) % P.metro; mostraBpm(); disegnaOnda(); }
 function riQuantizza(solo) { // dal riconoscimento alle figure; con "solo" le altre battute restano come le hai corrette
   const sg = 1 - $('sens').value / 100, ok = (P.grezze || []).filter(n => n.conf >= sg).map(n => ({ ...n })); for (let i = 0; i < ok.length; i++) { const nx = ok.find((q, j) => j > i && q.m === ok[i].m); if (nx && ok[i].t1 > nx.t0) ok[i].t1 = nx.t0; }
   const nel = solo ? ok.filter(n => n.t0 >= solo[0] - .04 && n.t0 < solo[1]) : ok, d = P.live ? M.scarto(nel, P.beats, Math.min(.06, spb() * .11)) : M.scarto(nel, P.beats, Math.min(.03, spb() * .06)); for (const n of nel) { n.t0 -= d; n.t1 -= d; }

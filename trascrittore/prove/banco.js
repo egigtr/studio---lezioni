@@ -27,7 +27,7 @@ function midi(file, bpm, tracks) {
 }
 function genera(nome, p, mix, sf = SF, fx = null) {
   const s = 60 / p.bpm / 12, lead = 0.5, vero = [];
-  for (const [k, d, c] of p.ev) { const j = gauss() * 0.007; c.forEach((m, i) => vero.push({ m, k0: k, t0: lead + k * s + j + i * (c.length > 3 ? .006 : .002), t1: lead + (k + d * .92) * s, v: 85 + Math.round(rnd() * 25) })); }
+  for (const [k, d, c, vv] of p.ev) { const j = gauss() * 0.007; c.forEach((m, i) => vero.push({ m, k0: k, t0: lead + k * s + j + i * (c.length > 3 ? .006 : .002), t1: lead + (k + d * .92) * s, v: vv || 85 + Math.round(rnd() * 25) })); }
   const tr = [{ ch: 0, prog: p.prog, notes: vero, vol: 100 }], fine = Math.max(...p.ev.map(e => e[0] + e[1]));
   if (mix) { const b = [], d = [], k = [];
     for (let q = 0; q < fine; q += 6) { b.push({ m: 28 + [0, 5, 7, 3][Math.floor(q / 48) % 4], t0: lead + q * s, t1: lead + (q + 5) * s }); d.push({ m: 42, t0: lead + q * s, t1: lead + q * s + .05, v: 80 }); if (q % 24 === 0) d.push({ m: 36, t0: lead + q * s, t1: lead + q * s + .1 }); if (q % 24 === 12) d.push({ m: 38, t0: lead + q * s, t1: lead + q * s + .1 }); if (q % 48 === 0) for (const m of [64, 67, 71]) k.push({ m, t0: lead + q * s, t1: lead + (q + 46) * s, v: 70 }); }
