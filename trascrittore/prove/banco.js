@@ -49,7 +49,7 @@ if (require.main === module) (async () => {
     for (const [nome, p] of Object.entries(P)) { const g = genera(nome, p, mix), c = g.f + '.json'; let r;
       if (fs.existsSync(c) && !process.env.RIFAI) { const o = JSON.parse(fs.readFileSync(c)); r = { ...o, frames: Float32Array.from(o.frames), onsets: Float32Array.from(o.onsets) }; }
       else { r = await M.inferisci(tf, model, g.x); fs.writeFileSync(c, JSON.stringify({ ...r, frames: [...r.frames].map(v => +v.toFixed(4)), onsets: [...r.onsets].map(v => +v.toFixed(4)), times: [...r.times] })); }
-      for (const soglia of soglie) { const n = M.trascrivi(r, g.x, require('../src/pesi.js'), { soglia }), s = confronta(g.vero, n);
+      for (const soglia of soglie) { const n = M.trascrivi(r, g.x, (require('../src/pesi.js'), globalThis.PESI1), { soglia }), s = confronta(g.vero, n);
         // ritmo con il click: griglia nota. Conta le note giuste finite nella casella giusta
         const beats = M.grigliaFissa(p.bpm, g.lead, r.durata), d = M.scarto(n, beats), q = M.quantizza(n.map(z => ({ ...z, t0: z.t0 - d, t1: z.t1 - d })), beats);
         let rit = 0; for (const [v] of s.coppie) if (q.some(z => z.m === v.m && z.k0 === v.k0)) rit++;

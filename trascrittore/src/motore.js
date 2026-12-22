@@ -96,10 +96,25 @@
         ...risuona(n, e1, f, sopra(n, near), i0)];
     });
   }
+  // ---- 2c. secondo ascolto: modelli addestrati su registrazioni vere di chitarra ----
+  // ognuno è { on, fr, T }: attacco e tenuta per 88 note, 100 fotogrammi al secondo
+  const intorno = (a, T, p, t, da, z) => { let v = 0; for (let k = Math.max(0, t + da); k <= Math.min(T - 1, t + z); k++) if (a[k * NP + p] > v) v = a[k * NP + p]; return v; };
+  function unisci(r, c, altri, min, max) { // aggiunge le note che il primo modello non ha proposto
+    const out = c.slice(), idx = t => Math.max(0, Math.min(r.T - 1, Math.round(t * SR / HOP)));
+    for (const g of altri) for (let p = Math.max(0, min - MIDI0); p <= Math.min(NP - 1, max - MIDI0); p++) for (let t = 1; t < g.T - 1; t++) {
+      const v = g.on[t * NP + p]; if (v < .12 || v < g.on[(t - 1) * NP + p] || v <= g.on[(t + 1) * NP + p] || v < intorno(g.on, g.T, p, t, -3, 3)) continue;
+      const a = g.on[(t - 1) * NP + p], b = g.on[(t + 1) * NP + p], t0 = (t + (a > b ? (b - a) / (v - b + 1e-6) / 2 : (b - a) / (v - a + 1e-6) / 2)) / 100, m = p + MIDI0; if (out.some(q => q.m === m && Math.abs(q.t0 - t0) < .07)) continue;
+      let e = t + 3, buco = 0; while (e < g.T && buco < 6) { if (g.fr[e * NP + p] < .15) buco++; else buco = 0; if (e > t + 8 && g.on[e * NP + p] > .3) break; e++; } const i = idx(t0), on = intorno(r.onsets, r.T, p, i, -4, 4), forza = intorno(r.frames, r.T, p, i, 0, 10);
+      out.push({ m, t0: Math.max(0, t0), t1: Math.max(t0 + .06, (e - buco) / 100), conf: 0, on, forza, nuova: 1 }); }
+    return out.sort((a, b) => a.t0 - b.t0 || a.m - b.m);
+  }
+  function indiziAltri(c, altri) { const V = altri.map(g => c.map(n => { const p = n.m - MIDI0, t = Math.round(n.t0 * 100); return [intorno(g.on, g.T, p, t, -5, 6), intorno(g.fr, g.T, p, t, 2, 12), intorno(g.fr, g.T, p, t, -9, -5)]; }));
+    return c.map((n, i) => [n.nuova ? 1 : 0, ...V.flatMap(v => { let mx = 0, sotto = 0; for (let j = Math.max(0, i - 25); j < Math.min(c.length, i + 26); j++) if (j !== i && Math.abs(c[j].t0 - n.t0) < .05) { mx = Math.max(mx, v[j][0]); if ([12, 19, 24, 28].includes(n.m - c[j].m)) sotto = Math.max(sotto, v[j][0]); } const [o, f, pr] = v[i]; return [o * 2 - 1, f * 2 - 1, pr, o - mx, sotto]; })]); }
   // piccola rete (pesi in pesi.js) che combina gli indizi e dà la probabilità che la nota sia stata suonata davvero
   function rete(W, v) { let a = v; W.forEach(([w, b], l) => { a = b.map((bj, j) => { let s = bj; for (let i = 0; i < a.length; i++) s += a[i] * w[i][j]; return l < W.length - 1 ? Math.max(0, s) : 1 / (1 + Math.exp(-s)); }); }); return a[0]; }
-  function trascrivi(r, x, W, { soglia = 0.5, min = 40, max = 88 } = {}) {
-    const c = estraiNote(r, { soglia: 0.3, min, max, armonici: false }), I = indizi(r, x, c);
+  function candidate(r, x, altri, min, max) { let c = estraiNote(r, { soglia: 0.3, min, max, armonici: false }); if (altri?.length) c = unisci(r, c, altri, min, max); let I = indizi(r, x, c); if (altri?.length) { const J = indiziAltri(c, altri); I = I.map((v, i) => [...v, ...J[i]]); } return { c, I }; }
+  function trascrivi(r, x, W, { soglia = 0.5, min = 40, max = 88, altri } = {}) {
+    const { c, I } = candidate(r, x, altri, min, max);
     c.forEach((n, i) => n.conf = rete(W, I[i]));
     const ok = c.filter(n => n.conf >= soglia);
     // la nota tolta perché "già in risonanza" allunga quella che stava suonando
@@ -146,6 +161,55 @@
     const out = []; while (i >= 0) { out.push(i / fps); i = B[i]; } out.reverse();
     return out;
   }
+  // battiti da un modello che li sente nell'audio; il tempo può respirare: conta il rapporto tra un battito e il successivo, non la distanza da un BPM fisso
+  // per ogni metro: prima passata libera per capire l'andatura, seconda che non può saltare al doppio o alla metà; poi vince il metro migliore
+  function battitiLiberi(B, D, { metri = [4, 3], ...o } = {}) {
+    let best = null; for (const m of metri) { let r = passata(B, D, { ...o, metri: [m] });
+      if (r.beats.length >= 8) { const d = r.beats.slice(1).map((t, i) => t - r.beats[i]).sort((x, y) => x - y), T = r.beats.at(-1) - r.beats[0]; let cum = 0, med = d[0]; for (const v of d) { cum += v; med = v; if (cum > T / 2) break; } r = passata(B, D, { centro: 60 / med, prior: 2.2, ...o, metri: [m] }); }
+      if (!best || r.punti > best.punti) best = r; } return best;
+  }
+  function passata(B, D, { metri = [4, 3], fps = 50, lam = 25, buco = .55, min = 40, max = 190, vicino = .32, mezzo = .8, centro = 88, prior = .12 } = {}) {
+  const T = B.length, sg = v => 1 / (1 + Math.exp(-v)), pb = Float64Array.from(B, sg), pd = Float64Array.from(D, sg), a = Math.round(60 * fps / max), z = Math.round(60 * fps / min), W = z - a + 1;
+  // picco locale (tollera ±2 fotogrammi) e somma dei picchi, per penalizzare i battiti saltati
+  const pic = p => p.map((v, i) => { let m = v; for (let k = -2; k <= 2; k++) m = Math.max(m, (p[i + k] || 0) * (1 - Math.abs(k) * .12)); return m; }), isP = (p, i) => p[i] > .2 && [-3, -2, -1, 1, 2, 3].every(k => (p[i + k] || 0) <= p[i]), cum = new Float64Array(T + 1); for (let i = 0; i < T; i++) cum[i + 1] = cum[i] + (isP(pb, i) ? pb[i] : 0) + (isP(pd, i) ? 1.5 * pd[i] : 0);
+  const b = pic(pb), d = pic(pd), lr = Array.from({ length: W }, (_, i) => Math.log(a + i)), pr = lr.map(l => prior * ((l - Math.log(60 * fps / centro)) / Math.LN2) ** 2 ); let meglio = null;
+  for (const M of metri) {
+    const S = new Float64Array(T * M * W).fill(-1e9), P = new Int32Array(T * M * W).fill(-1), ix = (t, k, w) => (t * M + k) * W + w;
+    for (let t = 0; t < T; t++) for (let k = 0; k < M; k++) {
+      const oss = k ? b[t] * 1 - d[t] * .9 - .28 : b[t] * .5 + d[t] * 1.6 - .45, km = (k + M - 1) % M;
+      for (let w = 0; w < W; w++) { const p = t - a - w; let v = -1e9, q = -1;
+        if (p < 0) { if (t < 2.5 * fps) v = -t / fps * .15 - cum[Math.max(0, t - 2)] * buco; }
+        else { const c = (p + t) / 2, h = (t - p) * .11 + 1, dentro = Math.max(0, cum[Math.min(T, Math.round(c + h))] - cum[Math.max(0, Math.round(c - h))]), salto = (Math.max(0, cum[Math.max(0, t - 2)] - cum[Math.min(T, p + 3)]) - dentro * mezzo) * buco + pr[w]; for (let u = Math.max(0, Math.floor((a + w) * (1 - vicino)) - a); u < W && a + u <= (a + w) * (1 + vicino); u++) { const s = S[ix(p, km, u)]; if (s < -1e8) continue; const e = s - lam * (lr[w] - lr[u]) ** 2 - salto; if (e > v) { v = e; q = ix(p, km, u); } } }
+        if (v > -1e8) { S[ix(t, k, w)] = v + oss; P[ix(t, k, w)] = q; } }
+    }
+    let f = -1e18, j = -1; for (let t = Math.max(0, T - z); t < T; t++) for (let k = 0; k < M; k++) for (let w = 0; w < W; w++) { const s = S[ix(t, k, w)] - (cum[T] - cum[Math.min(T, t + 3)]) * buco - (T - t) / fps * .1; if (s > f) { f = s; j = ix(t, k, w); } }
+    const out = []; while (j >= 0) { const tk = Math.floor(j / W); out.push([Math.floor(tk / M), tk % M]); j = P[j]; } out.reverse(); f += M === 4 ? Math.abs(f) * .1 : 0; if (!meglio || f > meglio.f) meglio = { f, M, out };
+  }
+  return { metro: meglio.M, punti: meglio.f, beats: meglio.out.map(o => { const i = o[0]; let k = i; for (let j = Math.max(0, i - 2); j <= Math.min(T - 1, i + 2); j++) if (B[j] > B[k]) k = j; const a = B[k - 1], c = B[k + 1], q = a + c - 2 * B[k]; return (k + (q < 0 && B[k] > -2 ? (a - c) / (2 * q) : 0)) / fps; }), giu: Math.max(0, meglio.out.findIndex(o => o[1] === 0)) };
+}
+  // la griglia a tempo fisso che cade meglio sui battiti sentiti, e quanto perde rispetto a quella che respira (1 = niente)
+  function grigliaCostante(B, beats, fps = 50) {
+    const T = B.length, a = Float64Array.from(B, v => 1 / (1 + Math.exp(-v))), pb = a.map((v, i) => Math.max(v, (a[i - 1] || 0) * .92, (a[i + 1] || 0) * .92, (a[i - 2] || 0) * .6, (a[i + 2] || 0) * .6)), n = beats.length, i0 = beats[0] * fps, i1 = beats[n - 1] * fps;
+    const d = []; for (let i = 0; i + 4 < n; i++) d.push((beats[i + 4] - beats[i]) / 4 * fps); d.sort((x, y) => x - y); const md = d[d.length >> 1] || (i1 - i0) / (n - 1); let best = { s: -1 };
+    const prova = (p, f) => { let s = 0, k = 0; for (let t = f; t <= i1 + 3; t += p) { if (t < i0 - 3) continue; s += pb[Math.round(t)] || 0; k++; } s = s / Math.max(1, k) * Math.min(1.1, Math.max(.9, k / n)); if (s > best.s) best = { s, p, f }; };
+    const st = Math.max(1.2 / n, .0005); for (let p = md * .87; p <= md * 1.13; p += st) for (let f = i0 % p; f < i0 % p + p; f += 1.5) prova(p, f); const c = best; for (let p = c.p - st; p <= c.p + st; p += st / 6) for (let f = c.f - 2; f <= c.f + 2; f += .5) prova(p, f);
+    let v = 0; for (const t of beats) v += pb[Math.round(t * fps)] || 0; const out = []; for (let t = best.f; t <= i1 + 3; t += best.p) if (t >= i0 - 3) out.push(t / fps); return { beats: out, tiene: best.s / (v / n) };
+  }
+  // dove cominciano le battute: di norma ogni "metro" battiti, ma dove gli "uno" lo dicono con forza ne ammette una più corta o più lunga
+  function trovaUni(beats, D, metro, fps = 50) {
+    const v = beats.map(t => { let m = 0; const i = Math.round(t * fps); for (let k = -3; k <= 3; k++) m = Math.max(m, 1 / (1 + Math.exp(-(D[i + k] ?? -20)))); return m; }), n = v.length, me = v.reduce((a, b) => a + b, 0) / Math.max(1, n), C = new Float64Array(n), B = new Int32Array(n).fill(-1);
+    const len = [[metro, 0], ...(metro === 4 ? [[2, 2.2], [6, 2.4]] : metro > 1 ? [[metro - 1, 2.8], [metro + 1, 2.8]] : [])];
+    for (let i = 0; i < n; i++) { let b = i < metro ? 0 : -1e9, q = -1; for (const [l, c] of len) if (i - l >= 0 && C[i - l] - c * .6 > b) { b = C[i - l] - c * .6; q = i - l; } C[i] = b + v[i] - me; B[i] = q; }
+    let i = n - 1; for (let k = Math.max(0, n - metro); k < n; k++) if (C[k] > C[i]) i = k; const punti = C[i], out = []; while (i >= 0) { out.push(i); i = B[i]; } return { uni: out.reverse(), punti };
+  }
+  // 3/4 solo se gli "uno" ci cadono nettamente meglio che in 4/4
+  const trovaMetro = (beats, D) => trovaUni(beats, D, 3).punti > trovaUni(beats, D, 4).punti * 1.25 + .5 ? 3 : 4;
+  // tempo libero: ogni battito va a posarsi sull'attacco più forte che gli sta vicino
+  function posa(beats, notes, max = .07) {
+    const gr = []; for (const n of notes) { const g = gr.at(-1); if (g && n.t0 - g.t < .045) { g.w += n.conf; g.s += n.t0 * n.conf; } else gr.push({ t: n.t0, w: n.conf, s: n.t0 * n.conf }); }
+    const out = beats.map((t, i) => { const lim = Math.min(max, .16 * Math.min(t - (beats[i - 1] ?? -9), (beats[i + 1] ?? 1e9) - t)); let b = null, bs = 0; for (const g of gr) { const c = g.s / g.w, d = Math.abs(c - t); if (d <= lim) { const s = Math.sqrt(g.w) * (1 - d / lim * .7); if (s > bs) { bs = s; b = c; } } } return b ?? t; });
+    return out;
+  }
   const grigliaFissa = (bpm, origine, dur) => { const s = 60 / bpm, out = []; for (let k = 0; origine + (k - 1) * s < dur + s; k++) out.push(origine + k * s); return out; };
   // posizione in battiti (con decimali) di un istante, rispetto all'elenco dei battiti
   function aBattiti(beats, t) {
@@ -166,7 +230,7 @@
 
   // ---- 4. ritmo: note -> eventi (note insieme = accordo) su sedicesimi o terzine, scelti battito per battito ----
   // suddivisione: 'auto' | 'ottavi' | 'sedicesimi' | 'terzine'
-  function quantizza(notes, beats, { suddivisione = 'auto', insieme = Math.min(.07, (beats[1] - beats[0]) / 8) } = {}) {
+  function quantizza(notes, beats, { suddivisione = 'auto', libero = false, insieme = Math.min(.07, (beats[1] - beats[0]) / 8) } = {}) {
     const gr = [];
     for (const n of notes) { const g = gr.at(-1); if (g && n.t0 - g.t < insieme && !g.n.some(x => x.m === n.m)) g.n.push(n); else gr.push({ t: n.t0, n: [n] }); }
     // istante dell'accordo: media pesata delle sue note
@@ -177,7 +241,7 @@
     for (const [b, L] of per) {
       let best = null;
       for (const [u, pen] of TAGLI) {
-        let err = pen, last = -1, ok = true; const pos = [];
+        let err = pen * (libero ? 2.5 : 1), last = -1, ok = true; const pos = [];
         for (const g of L) { let k = Math.max(0, Math.round((g.q - b) * TPB / u) * u); if (k === last) ok = false; last = k; pos.push(k); err += ((g.q - b) - k / TPB) ** 2 / L.length; }
         if (!ok) err += 1; if (!best || err < best.err) best = { err, pos, u };
       }
@@ -246,5 +310,5 @@
     return notes;
   }
 
-  return { SR, TPB, ACC, inferisci, estraiNote, indizi, rete, trascrivi, spettro, livello, hz, forzaAttacchi, forzaAudio, stimaBpm, seguiBattiti, grigliaFissa, aBattiti, aSecondi, scarto, quantizza, diteggia };
+  return { SR, TPB, ACC, inferisci, estraiNote, indizi, candidate, rete, trascrivi, spettro, livello, hz, forzaAttacchi, forzaAudio, stimaBpm, seguiBattiti, battitiLiberi, trovaUni, trovaMetro, grigliaCostante, posa, grigliaFissa, aBattiti, aSecondi, scarto, quantizza, diteggia };
 });
