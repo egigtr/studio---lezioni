@@ -3,7 +3,7 @@
 <title>Trascrittore chitarra</title>
 <style>/*CSS*/</style></head><body>
 <header><h1>Trascrittore</h1>
- <button id="bApri" class="big">Apri un file audio</button><button id="bScheda" title="Registra il suono di una scheda di Chrome, per esempio YouTube o Spotify Web, mentre il brano suona">Registra da una scheda</button><form id="fLink"><input type="text" id="link" placeholder="Incolla un link" aria-label="Link del brano"><button>Apri link</button></form><button id="bSuona">Suona tu, col click</button>
+ <button id="bApri" class="big">Apri un file audio</button><button id="bScheda" title="Registra il suono di una scheda di Chrome, per esempio YouTube o Spotify Web, mentre il brano suona">Registra da una scheda</button><form id="fLink"><input type="text" id="link" placeholder="Incolla un link" aria-label="Link del brano"><select id="linkTipo" aria-label="Che cosa suona nel brano"><option value="mix">Più strumenti</option><option value="solo">Solo chitarra</option></select><button>Apri link</button></form><button id="bSuona">Suona tu, col click</button>
  <span class="sp"></span><select id="recenti" aria-label="Lavori salvati"><option value="">Lavori salvati</option></select><input type="text" id="nome" placeholder="Nome del lavoro" aria-label="Nome del lavoro"><input type="file" id="file" accept="audio/*,video/mp4,.mp3,.wav,.m4a,.flac,.ogg,.aif,.aiff" hidden></header>
 <div id="stato" role="status"><span id="msg">Apri un brano, registralo da una scheda oppure suona tu.</span><progress id="prog" max="1" value="0" hidden></progress></div>
 <section id="live" hidden>
