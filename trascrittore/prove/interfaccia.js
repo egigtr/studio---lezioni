@@ -1,0 +1,13 @@
+// Prova il programma vero in Chrome, aprendo il file come fa l'utente. Uso: node prove/interfaccia.js <cartella con i wav del banco> <cartella uscita>
+const { chromium } = require('playwright'), path = require('path'), fs = require('fs'); const [, , W, O] = process.argv;
+(async () => {
+  const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] }), pg = await b.newPage({ viewport: { width: 1360, height: 900 }, acceptDownloads: true }); pg.on('pageerror', e => console.log('ERRORE', e.message)); pg.on('console', m => ['error', 'warning'].includes(m.type()) && console.log(m.type(), m.text().slice(0, 200)));
+  await pg.goto('file://' + path.join(__dirname, '../Trascrittore.html'));
+  for (const f of ['ritmo_misto', 'assolo_in_terzine', 'power_chord_distorti']) { await pg.setInputFiles('#file', path.join(W, f + '.wav')); await pg.waitForFunction(() => /Pronto|non si apre/.test(document.getElementById('msg').textContent)); console.log(f, await pg.textContent('#msg')); await pg.click('#bTras'); await pg.waitForFunction(() => /trascritte|Non ho|non è/.test(document.getElementById('msg').textContent), null, { timeout: 300000 }); console.log('  ', await pg.textContent('#msg')); console.log((await pg.evaluate(() => __tr.testo())).split('\n').slice(0, 11).join('\n')); await pg.screenshot({ path: path.join(O, f + '.png') }); }
+  const giu = async (sel, n) => { const [d] = await Promise.all([pg.waitForEvent('download', { timeout: 60000 }), pg.click(sel)]); const f = path.join(O, n); await d.saveAs(f); console.log('esportato', d.suggestedFilename(), fs.statSync(f).size); };
+  await pg.click('#score [data-k]'); await pg.click('#ePiu'); await pg.click('#eAnn');
+  await pg.click('#play'); await pg.waitForTimeout(1500); console.log('posizione dopo 1.5 s', await pg.evaluate(() => __tr.posizione())); await pg.click('#play');
+  await pg.click('[data-t=esporta]'); await giu('#xPdf', 'a.pdf'); await giu('#xXml', 'a.musicxml'); await giu('#xMid', 'a.mid'); await giu('#xTxt', 'a.txt');
+  await pg.fill('#vel', '50'); await pg.click('#toS'); await pg.click('#toS'); await giu('#xWav', 'lento.wav'); await pg.click('[data-t=suono]'); await pg.screenshot({ path: path.join(O, 'suono.png') });
+  await pg.reload(); await pg.waitForTimeout(500); const v = await pg.$$eval('#recenti option', o => o.map(x => [x.value, x.text])); console.log('salvati', v.length - 1); await pg.selectOption('#recenti', v[1][0]); await pg.waitForFunction(() => /riaperto|Non riesco/.test(document.getElementById('msg').textContent)); console.log(await pg.textContent('#msg'), await pg.evaluate(() => __tr.P.note.length)); await b.close();
+})().catch(e => { console.error(e); process.exit(1); });

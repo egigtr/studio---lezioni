@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trascrittore chitarra</title>
+<style>/*CSS*/</style></head><body>
+<header><h1>Trascrittore</h1>
+ <button id="bApri" class="big">Apri un file audio</button><button id="bScheda" title="Registra il suono di una scheda di Chrome, per esempio YouTube o Spotify Web, mentre il brano suona">Registra da una scheda</button><form id="fLink"><input type="text" id="link" placeholder="Incolla un link" aria-label="Link del brano"><button>Apri link</button></form><button id="bSuona">Suona tu, col click</button>
+ <span class="sp"></span><select id="recenti" aria-label="Lavori salvati"><option value="">Lavori salvati</option></select><input type="text" id="nome" placeholder="Nome del lavoro" aria-label="Nome del lavoro"><input type="file" id="file" accept="audio/*,video/mp4,.mp3,.wav,.m4a,.flac,.ogg,.aif,.aiff" hidden></header>
+<div id="stato" role="status"><span id="msg">Apri un brano, registralo da una scheda oppure suona tu.</span><progress id="prog" max="1" value="0" hidden></progress></div>
+<section id="live" hidden>
+ <div class="row"><label>Ingresso<select id="inDev"></select></label><label>Canale<select id="inCh"><option value="mix">Tutti</option><option value="0">1</option><option value="1">2</option><option value="2">3</option><option value="3">4</option><option value="4">5</option><option value="5">6</option><option value="6">7</option><option value="7">8</option></select></label>
+ <label>BPM<input type="number" id="lBpm" min="30" max="260" value="90"></label><label>Tempo<select id="lMetro"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option><option>7</option></select></label>
+ <label>Volume click<input type="range" id="clickVol" min="0" max="1" step=".01" value=".5"></label><div id="livello" aria-hidden="true"><i></i></div>
+ <button id="bRec" class="big rec">● Registra</button><button id="bCal">Regola il ritardo</button><span id="calV" class="mute"></span></div>
+ <p class="mute">Parte una battuta di click a vuoto, poi suoni. Usa le cuffie se registri con un microfono, così il click non entra nella registrazione.</p>
+</section>
+<main id="lavoro" hidden>
+ <canvas id="onda" height="150" aria-label="Forma d'onda: trascina per scegliere un tratto"></canvas><canvas id="mini" height="34" aria-label="Brano intero"></canvas>
+ <div class="row tr"><button id="play" class="big">▶ Ascolta</button><button id="loop" title="Ripete il tratto selezionato (L)">Loop</button><button id="tutto" title="Toglie la selezione">Tutto il brano</button><button id="zm" aria-label="Riduci">−</button><button id="zp" aria-label="Ingrandisci">+</button><button id="mark" title="Mette un segnalibro qui (M)">Segnalibro</button><span id="tempo" class="mono">0:00.0</span><span class="sp"></span>
+  <label class="in">Velocità <input type="range" id="vel" min="25" max="150" value="100"><output id="velV">100%</output></label>
+  <label class="in">Tonalità <button id="toG" aria-label="Mezzo tono sotto">−</button><output id="tonV">0</output><button id="toS" aria-label="Mezzo tono sopra">+</button></label>
+  <label class="in">Accordatura fine <input type="number" id="cent" min="-50" max="50" value="0"> cent</label></div>
+ <nav id="tabs"><button data-t="tab" class="on">Trascrizione</button><button data-t="stem">Strumenti</button><button data-t="suono">Suono e note</button><button data-t="esporta">Esporta</button></nav>
+ <section data-p="tab"><div class="row"><button id="bTras" class="big acc">Trascrivi</button>
+   <label class="in">Da <select id="fonte"></select></label>
+   <label class="in">BPM <input type="number" id="bpm" min="30" max="260" step=".1"></label><button id="mezzo">÷2</button><button id="doppio">×2</button><button id="batti" title="Mentre il brano suona, premi T a ogni battito">Batti il tempo (T)</button><button id="uno" title="Il battito più vicino al cursore diventa il primo della battuta">L'uno è qui</button>
+   <label class="in">Tempo <select id="metro"><option value="2">2/4</option><option value="3">3/4</option><option value="4" selected>4/4</option><option value="5">5/4</option><option value="6">6/4</option><option value="7">7/4</option></select></label></div>
+  <div class="row"><label class="in">Figure <select id="suddiv"><option value="auto">Automatico</option><option value="ottavi">Fino agli ottavi</option><option value="sedicesimi">Sedicesimi</option><option value="terzine">Terzine</option></select></label>
+   <label class="in">Sensibilità <input type="range" id="sens" min="20" max="80" value="50"></label>
+   <label class="in">Accordatura <select id="acc"><option value="standard">Standard</option><option value="dropD">Drop D</option><option value="mib">Mezzo tono sotto</option><option value="re">Un tono sotto</option><option value="dadgad">DADGAD</option><option value="solAperto">Sol aperto</option></select></label><label class="in">Capotasto <input type="number" id="capo" min="0" max="12" value="0"></label>
+   <span class="sp"></span><label class="in">Originale <input type="range" id="vOrig" min="0" max="1" step=".01" value="1"></label><label class="in">Tablatura <input type="range" id="vTab" min="0" max="1" step=".01" value="0"></label><label class="in">Click <input type="range" id="vClick" min="0" max="1" step=".01" value="0"></label></div>
+  <div id="edit" class="row" hidden></div><div id="score"><p class="vuoto">Scegli un tratto sulla forma d'onda, oppure lascia tutto il brano, e premi «Trascrivi».</p></div></section>
+ <section data-p="stem" hidden><div id="stemBox"></div></section>
+ <section data-p="suono" hidden><div class="row"><label class="in">Ascolta <select id="stereo"><option value="st">Stereo</option><option value="l">Solo sinistra</option><option value="r">Solo destra</option><option value="mid">Mono</option><option value="lati">Togli il centro (attenua la voce)</option></select></label>
+   <label class="in">Bassi <input type="range" id="eqB" min="-24" max="12" value="0"></label><label class="in">Medi <input type="range" id="eqM" min="-24" max="12" value="0"></label><label class="in">Alti <input type="range" id="eqA" min="-24" max="12" value="0"></label><button id="eqZ">Azzera</button></div>
+  <p class="mute">Note che suonano nel punto del cursore, o nel tratto selezionato: più la barra è alta, più la nota è forte.</p><canvas id="piano" height="190" aria-label="Note presenti nel punto scelto"></canvas></section>
+ <section data-p="esporta" hidden><h2>Trascrizione</h2><div class="row"><button id="xPdf">PDF</button><button id="xXml">MusicXML</button><button id="xMid">MIDI</button><button id="xTxt">Tablatura in testo</button></div>
+  <h2>Audio</h2><div class="row"><label class="in">Cosa <select id="xCosa"></select></label><label class="in"><input type="checkbox" id="xSel"> Solo il tratto selezionato</label><label class="in"><input type="checkbox" id="xMod" checked> Con velocità, tonalità ed equalizzazione attuali</label><button id="xWav" class="big">Esporta WAV</button></div></section>
+</main>
+<!--SCRIPT--></body></html>
