@@ -11,5 +11,5 @@ label.in{display:inline-flex;gap:6px;align-items:center;color:var(--mute)}label.
 nav{display:flex;gap:4px;margin:14px 0 10px;border-bottom:1px solid var(--l)}nav button{background:none;border-radius:6px 6px 0 0;color:var(--mute)}nav button.on{background:var(--p);color:var(--ink);box-shadow:inset 0 -2px var(--acc)}section .row{margin-bottom:8px}
 #score{background:#fff;color:#222;border-radius:6px;height:max(360px,calc(100vh - 470px));overflow:auto}.vuoto{padding:20px;color:#555}#score [data-k]{cursor:pointer}#score .suona *{fill:#0a63d6!important;stroke:#0a63d6!important}#score .sel *{fill:#d1240f!important;stroke:#d1240f!important}
 #edit{background:var(--p);padding:8px 10px;border-radius:6px}#edit .n{display:inline-flex;gap:4px;align-items:center;border:1px solid var(--l);border-radius:6px;padding:3px 6px}#edit input{width:56px}
-.stem{display:grid;grid-template-columns:110px 80px minmax(80px,240px) auto;gap:10px;align-items:center;margin:8px 0}.stem input{width:100%}
+.stem{display:grid;grid-template-columns:120px 80px minmax(80px,240px) max-content;gap:10px;align-items:center;margin:8px 0}.stem input{width:100%}
 #fLink{display:flex;gap:4px;margin:0}
